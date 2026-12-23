@@ -20,11 +20,31 @@ const CANDIDATES = [
 
 let running: Promise<unknown> = Promise.resolve();
 
-export function renderPage(url: string, fetchPage: SafeFetch, browserPath?: string): Promise<string | null> {
+/**
+ * Runs in the rendered page before it is saved for a preview. Cookie banners cover the page, and
+ * the visitor cannot click them away in a picture: anything that stays in place on the screen and
+ * talks about cookies or consent is taken out, and the page may scroll again.
+ */
+const CLEAR_BANNERS = `(() => {
+  const words = /cookie|samtykke|consent|gdpr/i;
+  for (const el of [...document.body.querySelectorAll('*')]) {
+    if (!el.isConnected) continue;
+    const position = getComputedStyle(el).position;
+    const named = words.test(el.id + ' ' + (typeof el.className === 'string' ? el.className : ''));
+    if (((position === 'fixed' || position === 'sticky') && words.test(el.textContent || '')) || (named && el.textContent.length > 80)) el.remove();
+  }
+  for (const el of [document.documentElement, document.body]) {
+    el.style.setProperty('overflow', 'auto', 'important');
+    el.classList.forEach((name) => words.test(name) && el.classList.remove(name));
+  }
+})()`;
+
+/** With look, styles load too, because some pages only show their content once the layout is known. */
+export function renderPage(url: string, fetchPage: SafeFetch, browserPath?: string, { look = false } = {}): Promise<string | null> {
   const executablePath = browserPath ?? CANDIDATES.find((path) => existsSync(path));
   if (!executablePath) return Promise.resolve(null);
   // One browser at a time: each one costs several hundred MB.
-  const job = running.then(() => render(url, fetchPage, executablePath));
+  const job = running.then(() => render(url, fetchPage, executablePath, look));
   running = job.catch(() => undefined);
   return job.catch((error: Error) => {
     console.warn(`Could not render ${url}: ${error.message}`);
@@ -32,7 +52,7 @@ export function renderPage(url: string, fetchPage: SafeFetch, browserPath?: stri
   });
 }
 
-async function render(url: string, fetchPage: SafeFetch, executablePath: string): Promise<string> {
+async function render(url: string, fetchPage: SafeFetch, executablePath: string, look: boolean): Promise<string> {
   const { chromium } = await import('playwright-core');
   let browser: Browser | undefined;
   try {
@@ -46,7 +66,8 @@ async function render(url: string, fetchPage: SafeFetch, executablePath: string)
     let requests = 0;
     await context.route('**/*', async (route) => {
       const request = route.request();
-      if (++requests > 150 || ['image', 'media', 'font', 'stylesheet'].includes(request.resourceType())) return route.abort();
+      const skip = look ? ['image', 'media', 'font'] : ['image', 'media', 'font', 'stylesheet'];
+      if (++requests > 150 || skip.includes(request.resourceType())) return route.abort();
       try {
         const { host: _host, 'accept-encoding': _encoding, ...headers } = request.headers();
         const response = await fetchPage(request.url(), {
@@ -64,6 +85,7 @@ async function render(url: string, fetchPage: SafeFetch, executablePath: string)
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
     await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => undefined);
+    if (look) await page.evaluate(CLEAR_BANNERS).catch(() => undefined);
     return await page.content();
   } finally {
     await browser?.close();

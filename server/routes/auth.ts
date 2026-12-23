@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { PLANS } from '../../shared/plans.ts';
+import { PACKS } from '../../shared/plans.ts';
 import type { Me } from '../../shared/types.ts';
 import { DUMMY_HASH, hashPassword, verifyPassword } from '../auth/password.ts';
 import { currentUser, endSession, hashToken, startSession, type User } from '../auth/session.ts';
+import { answersPerMonth } from '../billing/usage.ts';
 import { aiAnswersUsed } from '../chat/chat.ts';
 import { config } from '../config.ts';
 import type { Services } from '../services.ts';
@@ -19,17 +20,29 @@ const credentials = z.object({
 });
 const login = z.object({ email: emailField, password: z.string({ error: 'Skriv din adgangskode.' }).min(1, 'Skriv din adgangskode.').max(200) });
 
+/** Settings the owner changes in the setup guide and on the pack page. Leave a field out to keep it. */
+const settingsBody = z.object({
+  usageMails: z.boolean().optional(),
+  whenEmpty: z.enum(['knapper', 'skjul']).optional(),
+  /** null turns automatic top-up off. */
+  autoRefill: z.enum(Object.keys(PACKS) as [keyof typeof PACKS]).nullable().optional(),
+  setupDone: z.boolean().optional(),
+});
+
 async function toMe(services: Services, user: User): Promise<Me> {
   return {
     id: user.id,
     email: user.email,
     isTest: user.is_test,
-    plan: user.plan,
-    interval: user.billing_interval,
-    cancelAtPeriodEnd: user.cancel_at_period_end,
-    periodEnd: user.period_end && new Date(user.period_end).toISOString(),
-    usage: { aiAnswers: await aiAnswersUsed(services.db, user.id), limit: PLANS[user.plan].aiAnswers },
-    balance: user.balance_ore,
+    tier: user.plan,
+    answersLeft: user.answers_left,
+    answersFilled: user.answers_filled,
+    autoRefill: user.auto_refill,
+    whenEmpty: user.when_empty,
+    usageMails: user.usage_mails,
+    setupDone: user.setup_done,
+    cardSaved: Boolean(user.stripe_payment_method),
+    usage: { thisMonth: await aiAnswersUsed(services.db, user.id), perMonth: await answersPerMonth(services.db, user.id) },
   };
 }
 
@@ -116,12 +129,22 @@ export function authRoutes(services: Services) {
     return c.json({ ok: true });
   });
 
+  app.patch('/me', async (c) => {
+    const user = await currentUser(c, db);
+    if (!user) throw new UserError('Du skal logge ind først.', 401);
+    const s = await readBody(c, settingsBody);
+    await db.query(
+      `update users set usage_mails = coalesce($2, usage_mails), when_empty = coalesce($3, when_empty),
+              auto_refill = case when $4::boolean then $5 else auto_refill end, setup_done = coalesce($6, setup_done)
+       where id = $1`,
+      [user.id, s.usageMails ?? null, s.whenEmpty ?? null, s.autoRefill !== undefined, s.autoRefill ?? null, s.setupDone ?? null],
+    );
+    return c.json({ me: await toMe(services, (await currentUser(c, db))!) });
+  });
+
   app.delete('/me', async (c) => {
     const user = await currentUser(c, db);
     if (!user) throw new UserError('Du skal logge ind først.', 401);
-    if (user.stripe_subscription_id && !user.cancel_at_period_end) {
-      throw new UserError('Opsig dit abonnement, før du sletter kontoen.', 409);
-    }
     await db.query('delete from users where id = $1', [user.id]);
     await endSession(c, db);
     return c.json({ ok: true });

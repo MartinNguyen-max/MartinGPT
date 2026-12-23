@@ -1,5 +1,5 @@
 import type { Launcher } from './launcher.ts';
-import type { Interval, PlanId } from './plans.ts';
+import type { PackId, Tier, WhenEmpty } from './plans.ts';
 
 export type BotStatus = 'pending' | 'crawling' | 'ready' | 'failed';
 export type Tone = 'venlig' | 'formel' | 'frisk';
@@ -32,6 +32,8 @@ export interface PublicBot {
   privacyUrl: string;
   mode: ChatMode;
   launcher: Launcher;
+  /** The owner chose to hide the chat when the answers are used up. */
+  hidden?: boolean;
 }
 
 /** One step in the button bot. Children are only labels; the widget asks for a child when it is clicked. */
@@ -142,13 +144,20 @@ export interface Me {
   id: string;
   email: string;
   isTest: boolean;
-  plan: PlanId;
-  interval: Interval | null;
-  cancelAtPeriodEnd: boolean;
-  periodEnd: string | null;
-  usage: { aiAnswers: number; limit: number };
-  /** Prepaid balance for Forbrug, in øre. */
-  balance: number;
+  tier: Tier;
+  answersLeft: number;
+  /** answersLeft right after the last top-up. */
+  answersFilled: number;
+  /** The pack bought automatically when REFILL_AT is used; null: by hand. */
+  autoRefill: PackId | null;
+  whenEmpty: WhenEmpty;
+  /** Mails when the AI answers are running out. */
+  usageMails: boolean;
+  setupDone: boolean;
+  /** Stripe has a card for automatic top-up. */
+  cardSaved: boolean;
+  /** AI answers this calendar month, and the average a month lately. */
+  usage: { thisMonth: number; perMonth: number };
 }
 
 export interface AppConfig {
@@ -156,6 +165,8 @@ export interface AppConfig {
   payments: 'stripe' | 'test';
   mail: boolean;
   engine: 'claude' | 'local' | 'extract';
+  /** What answers in the free version and the landing page demo: the local model, or buttons. */
+  freeEngine: 'local' | 'extract';
 }
 
 /** Server-sent events from POST /api/chat. */

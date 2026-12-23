@@ -1,4 +1,4 @@
-import { DEMO_LIMITS, PLANS, PREPAID } from '../../shared/plans.ts';
+import { DEMO_LIMITS } from '../../shared/plans.ts';
 import type { AnswerKind, ChatEvent, Source } from '../../shared/types.ts';
 import { isUuid, type BotWithPlan } from '../bots/bots.ts';
 import type { Db } from '../db/client.ts';
@@ -15,12 +15,15 @@ export async function aiAnswersUsed(db: Db, userId: string): Promise<number> {
   return row?.ai_answers ?? 0;
 }
 
-/** Whether the owner's plan, or prepaid balance on Forbrug, pays for one more AI answer. */
-export async function canAnswer(db: Db, bot: Pick<BotWithPlan, 'user_id' | 'plan' | 'balance_ore'>): Promise<boolean> {
-  if (!bot.user_id || !bot.plan) return true;
-  if (bot.plan === 'forbrug') return (bot.balance_ore ?? 0) >= PREPAID.perAnswer;
-  return (await aiAnswersUsed(db, bot.user_id)) < PLANS[bot.plan].aiAnswers;
-}
+/** Whether the owner has bought answers left. Demo bots on the landing page have none. */
+export const hasAnswers = (bot: Pick<BotWithPlan, 'user_id' | 'answers_left'>) => Boolean(bot.user_id) && (bot.answers_left ?? 0) > 0;
+
+/**
+ * Who answers: Claude while the owner has bought answers left; otherwise, in the free version, when
+ * the answers have run out and in the landing page demo, the free local model. Null: buttons.
+ */
+export const pickLlm = (bot: Pick<BotWithPlan, 'user_id' | 'answers_left'>, llm: Llm | null, freeLlm: Llm | null) =>
+  hasAnswers(bot) ? llm ?? freeLlm : freeLlm;
 
 export async function openConversation(db: Db, botId: string, id: string | undefined, source: ChatSource): Promise<string> {
   if (isUuid(id)) {
@@ -34,14 +37,17 @@ export async function openConversation(db: Db, botId: string, id: string | undef
 export interface ChatRequest {
   db: Db;
   llm: Llm | null;
+  freeLlm?: Llm | null | undefined;
   bot: BotWithPlan;
   message: string;
   conversationId?: string | undefined;
   source: ChatSource;
   signal?: AbortSignal | undefined;
+  /** Called after an AI answer that used one of the owner's bought answers: mails and automatic top-up. */
+  onPaidAnswer?: ((userId: string) => void) | undefined;
 }
 
-export async function* chat({ db, llm, bot, message, conversationId, source, signal }: ChatRequest): AsyncGenerator<ChatEvent> {
+export async function* chat({ db, llm: paidLlm, freeLlm = null, bot, message, conversationId, source, signal, onPaidAnswer }: ChatRequest): AsyncGenerator<ChatEvent> {
   if (!bot.last_indexed_at) throw new UserError('Botten er ikke færdig med at læse hjemmesiden endnu.', 409);
 
   if (!bot.user_id) {
@@ -67,9 +73,9 @@ export async function* chat({ db, llm, bot, message, conversationId, source, sig
   await db.query(`insert into messages (conversation_id, role, content) values ($1, 'user', $2)`, [id, message]);
 
   // Only AI writes answers. When it can't, the visitor gets the buttons instead of a guess.
-  const plan = bot.plan ? PLANS[bot.plan] : null;
-  const buttonsOnly = plan?.chat === 'menu' && source === 'widget';
-  if (!llm || buttonsOnly || !(await canAnswer(db, bot))) {
+  const paid = hasAnswers(bot);
+  const llm = pickLlm(bot, paidLlm, freeLlm);
+  if (!llm) {
     yield* finish(db, id, BUTTONS, { kind: 'limit', sources: [], askForEmail: false, showMenu: true });
     return;
   }
@@ -101,15 +107,17 @@ export async function* chat({ db, llm, bot, message, conversationId, source, sig
   }
 
   await saveReply(db, id, text.trim(), kind, sources);
-  if (usedAi && bot.user_id) {
+  // Only bought answers are counted: free ones cost nothing and would blur how fast they go.
+  if (usedAi && paid && bot.user_id) {
     await db.query(
       `insert into usage (user_id, month, ai_answers) values ($1, $2, 1)
        on conflict (user_id, month) do update set ai_answers = usage.ai_answers + 1`,
       [bot.user_id, currentMonth()],
     );
-    // Two answers at the same moment can take the last øre twice; it never goes below zero.
-    if (bot.plan === 'forbrug') {
-      await db.query('update users set balance_ore = greatest(balance_ore - $2, 0) where id = $1', [bot.user_id, PREPAID.perAnswer]);
+    if (paid) {
+      // Two answers at the same moment can take the last answer twice; it never goes below zero.
+      await db.query('update users set answers_left = greatest(answers_left - 1, 0) where id = $1', [bot.user_id]);
+      onPaidAnswer?.(bot.user_id);
     }
   }
   yield { type: 'done', kind, sources, askForEmail };

@@ -14,3 +14,13 @@ export function createLlm(): Llm | null {
   if (engine !== 'extract' && LocalLlm.isInstalled()) return new LocalLlm();
   return null;
 }
+
+/**
+ * The free version and the landing page demo answer with the local model, which costs nothing
+ * per answer. Without Claude it is the same model as the paid one, so it is loaded only once.
+ */
+export function createFreeLlm(paid: Llm | null): Llm | null {
+  if (paid instanceof LocalLlm) return paid;
+  if (config.engine === 'extract' || !LocalLlm.isInstalled()) return null;
+  return new LocalLlm();
+}

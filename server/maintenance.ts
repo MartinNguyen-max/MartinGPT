@@ -1,4 +1,4 @@
-import { PLANS, RETENTION_DAYS, type PlanId } from '../shared/plans.ts';
+import { LIMITS, RETENTION_DAYS, type Tier } from '../shared/plans.ts';
 import type { Services } from './services.ts';
 
 const HOUR = 3_600_000;
@@ -33,28 +33,25 @@ export async function runMaintenance({ db, indexer }: Services): Promise<void> {
   await db.query('delete from bots where expires_at < now()');
   await db.query(`delete from leads where created_at < now() - make_interval(days => $1)`, [RETENTION_DAYS]);
   await db.query(`delete from conversations where last_at < now() - make_interval(days => $1)`, [RETENTION_DAYS]);
-  // Test subscriptions end here; Stripe ends real ones through the webhook.
-  await db.query(
-    `update users set plan = case when balance_ore > 0 then 'forbrug' else 'gratis' end, billing_interval = null, period_end = null, cancel_at_period_end = false
-     where cancel_at_period_end and period_end < now() and stripe_subscription_id is null`,
-  );
+  // Only this month's and the latest purchase's notices matter; a year is plenty.
+  await db.query(`delete from usage_notices where sent_at < now() - interval '400 days'`);
 
   await moveLeadsIntoConversations(db);
 
-  const stale = await db.query<{ id: string; plan: PlanId }>(
+  const stale = await db.query<{ id: string; plan: Tier }>(
     `select b.id, u.plan from bots b join users u on u.id = b.user_id
      where b.last_indexed_at < now() - make_interval(days => $1) and b.status = 'ready' order by b.last_indexed_at limit 20`,
     [REINDEX_DAYS],
   );
-  for (const bot of stale) await indexer.enqueue(bot.id, PLANS[bot.plan].pages);
+  for (const bot of stale) await indexer.enqueue(bot.id, LIMITS[bot.plan].pages);
 }
 
 export async function startMaintenance(services: Services): Promise<void> {
   // The queue lives in memory, so work interrupted by a restart is picked up again here.
-  const interrupted = await services.db.query<{ id: string; plan: PlanId | null }>(
+  const interrupted = await services.db.query<{ id: string; plan: Tier | null }>(
     `select b.id, u.plan from bots b left join users u on u.id = b.user_id where b.status in ('pending', 'crawling')`,
   );
-  for (const bot of interrupted) await services.indexer.enqueue(bot.id, PLANS[bot.plan ?? 'gratis'].pages);
+  for (const bot of interrupted) await services.indexer.enqueue(bot.id, LIMITS[bot.plan ?? 'gratis'].pages);
 
   const run = () => runMaintenance(services).catch((error: unknown) => console.error('Maintenance failed', error));
   await run();

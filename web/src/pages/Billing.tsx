@@ -1,145 +1,97 @@
-import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { isPlanId, PAID_PLANS, PLAN_LIST, PLANS, PREPAID, type Interval, type PlanId } from '../../../shared/plans.ts';
+import { isPackId, PACK_LIST, PACKS, type PackId } from '../../../shared/plans.ts';
+import type { Me } from '../../../shared/types.ts';
 import { usePageTitle } from '../components/Layout.tsx';
-import { IntervalSwitch, PlanFeatures, Prepaid, PriceTag } from '../components/Pricing.tsx';
-import { ConfirmButton, ErrorText } from '../components/ui.tsx';
+import { lastsFor, PackPrice } from '../components/Pricing.tsx';
+import { ErrorText } from '../components/ui.tsx';
+import { UsageSettings } from '../components/UsageSettings.tsx';
 import { api, useAction } from '../lib/api.ts';
-import { formatDate, formatKr, formatNumber, formatOre } from '../lib/format.ts';
+import { formatNumber } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
 
-export function Billing() {
-  usePageTitle('Abonnement');
-  const { me, config, refresh } = useSession();
-  const [params] = useSearchParams();
-  const [interval, setInterval] = useState<Interval>(params.get('interval') === 'month' ? 'month' : 'year');
-  const { busy, error, run } = useAction();
+/** Sends the customer to pay: Stripe, or the test page until Stripe is connected. */
+export function useBuy(returnTo: '/app/pakker' | '/app/kom-i-gang') {
   const navigate = useNavigate();
-  const wanted = params.get('plan');
-  useEffect(() => {
-    if (wanted === 'forbrug') document.getElementById('forbrug')?.scrollIntoView();
-  }, [wanted]);
-  if (!me) return null;
-  const plan = PLANS[me.plan];
-  const subscribed = (PAID_PLANS as readonly string[]).includes(me.plan);
-  const answersLeft = Math.floor(me.balance / PREPAID.perAnswer);
-
-  const choose = (id: PlanId) =>
-    run(async () => {
-      const { url } = await api<{ url: string }>('/billing/checkout', 'POST', { plan: id, interval });
-      if (url.startsWith('/')) {
-        await refresh();
-        navigate(url);
-      }
-      else location.assign(url);
-    });
-  const deposit = () =>
-    run(async () => {
-      const { url } = await api<{ url: string }>('/billing/deposit', 'POST');
+  const action = useAction();
+  const buy = (pack: PackId) =>
+    action.run(async () => {
+      const { url } = await api<{ url: string }>('/billing/buy', 'POST', { pack, returnTo });
       if (url.startsWith('/')) navigate(url);
       else location.assign(url);
     });
-  const refund = () =>
-    run(async () => {
-      await api('/billing/refund', 'POST');
-      await refresh();
-    });
-  const change = (action: 'cancel' | 'resume') =>
-    run(async () => {
-      await api(`/billing/${action}`, 'POST');
-      await refresh();
-    });
+  return { ...action, buy };
+}
 
+/** Answers left, as a meter, and how long they last at the customer's pace. */
+export function AnswersLeft({ me }: { me: Me }) {
+  if (me.tier === 'gratis' && me.answersLeft === 0) {
+    return <p>Du bruger den gratis version, hvor en mindre AI svarer kunderne. Køb en pakke, så svarer Claude Haiku.</p>;
+  }
+  const time = lastsFor(me.answersLeft, me.usage.perMonth);
   return (
     <>
-      <h1>Abonnement</h1>
-      {params.get('betalt') && (
-        <p className="notice good" role="status">
-          Tak. Dit abonnement er aktivt, så snart betalingen er bekræftet. Det tager normalt få sekunder.
-        </p>
+      <label>
+        Du har <strong>{formatNumber(me.answersLeft)} AI-svar</strong> tilbage
+        <meter min={0} max={Math.max(me.answersFilled, me.answersLeft, 1)} low={me.answersFilled * 0.21} optimum={me.answersFilled} value={me.answersLeft} />
+      </label>
+      {me.answersLeft === 0 ? (
+        <p><strong>Svarene er brugt.</strong> {me.whenEmpty === 'skjul' ? 'Chatten er skjult på din side.' : 'Chatten svarer nu med den gratis AI.'}</p>
+      ) : (
+        me.usage.perMonth > 0 && (
+          <p className="muted">
+            Du bruger ca. {formatNumber(me.usage.perMonth)} svar om måneden, så de rækker {time}.
+          </p>
+        )
       )}
-      {params.get('indbetalt') && (
-        <p className="notice good" role="status">
-          Tak. Pengene står på din saldo, så snart betalingen er bekræftet. Det tager normalt få sekunder.
-        </p>
+    </>
+  );
+}
+
+/** Three packs to choose from, each with how long it lasts for this customer. */
+export function PackChoice({ me, busy, onChoose, label = 'Køb' }: { me: Me; busy: boolean; onChoose: (pack: PackId) => void; label?: string }) {
+  return (
+    <div className="plans compact">
+      {PACK_LIST.map((pack) => {
+        const time = lastsFor(pack.answers, me.usage.perMonth);
+        return (
+          <article key={pack.id} className={`plan ${pack.id === 'mellem' ? 'suggested' : ''}`}>
+            <h3>{pack.name}</h3>
+            <PackPrice pack={pack} />
+            <p className="muted small">{time ? `Rækker ${time} med dit forbrug` : pack.fits}</p>
+            <button type="button" className={`button small ${pack.id === 'mellem' ? '' : 'outline'}`} disabled={busy} onClick={() => onChoose(pack.id)}>
+              {label} {pack.name}
+            </button>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Packs() {
+  usePageTitle('Pakker');
+  const { me } = useSession();
+  const [params] = useSearchParams();
+  const { busy, error, buy } = useBuy('/app/pakker');
+  if (!me) return null;
+  return (
+    <>
+      <h1>Pakker</h1>
+      {params.get('betalt') && (
+        <p className="notice good" role="status">Tak. Svarene er klar, så snart betalingen er bekræftet. Det tager normalt få sekunder.</p>
       )}
       <section className="current-plan">
-        <p>
-          Du har <strong>{plan.name}</strong>
-          {me.interval && `, betalt ${me.interval === 'year' ? 'årligt' : 'månedligt'}`}.
-        </p>
-        {me.periodEnd && (
-          <p>
-            {me.cancelAtPeriodEnd ? 'Abonnementet stopper' : 'Fornyes'} {formatDate(me.periodEnd)}.
-            {me.cancelAtPeriodEnd && ' Derefter har du Gratis.'}
-          </p>
-        )}
-        {me.plan === 'forbrug' ? (
-          <p>
-            Saldo: <strong>{formatOre(me.balance)}</strong> Det rækker til ca. {formatNumber(answersLeft)} AI-svar.
-            {' '}Brugt i denne måned: {formatNumber(me.usage.aiAnswers)} svar.
-          </p>
-        ) : (
-          <label>
-            {formatNumber(me.usage.aiAnswers)} af {formatNumber(me.usage.limit)} AI-svar brugt i denne måned
-            <meter min={0} max={me.usage.limit} high={me.usage.limit * 0.8} value={me.usage.aiAnswers} />
-          </label>
-        )}
-        {subscribed &&
-          (me.cancelAtPeriodEnd ? (
-            <button type="button" className="button outline" disabled={busy} onClick={() => void change('resume')}>
-              Behold abonnementet
-            </button>
-          ) : (
-            <ConfirmButton confirm="Opsig abonnementet" disabled={busy} onConfirm={() => void change('cancel')}>
-              Opsig
-            </ConfirmButton>
-          ))}
+        <AnswersLeft me={me} />
+      </section>
+      <section>
+        <h2>Køb svar</h2>
+        <p className="muted">Svarene lægges oven i dem, du har, og udløber ikke. Intet abonnement.</p>
+        <PackChoice me={me} busy={busy} onChoose={(pack) => void buy(pack)} />
         <ErrorText>{error}</ErrorText>
       </section>
       <section>
-        <h2>Skift abonnement</h2>
-        <IntervalSwitch value={interval} onChange={setInterval} />
-        <div className="plans">
-          {PLAN_LIST.filter((p) => p.id !== 'gratis').map((p) => {
-            const current = p.id === me.plan && interval === me.interval;
-            return (
-              <article key={p.id} className={`plan ${p.id === wanted ? 'suggested' : ''}`}>
-                <h3>{p.name}</h3>
-                <p>{p.tagline}<small>{p.fits}</small></p>
-                <PriceTag plan={p} interval={interval} />
-                <PlanFeatures plan={p} />
-                {/* With Stripe, switching charges the saved card at once, so ask first. */}
-                {!current && subscribed && config?.payments === 'stripe' ? (
-                  <ConfirmButton confirm="Skift nu, og betal forskellen" disabled={busy} onConfirm={() => void choose(p.id)}>
-                    Skift til {p.name}
-                  </ConfirmButton>
-                ) : (
-                  <button type="button" className="button" disabled={busy || current} onClick={() => void choose(p.id)}>
-                    {current ? 'Det har du nu' : `Vælg ${p.name}`}
-                  </button>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      </section>
-      <section>
-        <Prepaid>
-          {subscribed ? (
-            <p className="muted">Du har et abonnement. Opsig det, hvis du hellere vil betale efter forbrug.</p>
-          ) : (
-            <button type="button" className="button" disabled={busy} onClick={() => void deposit()}>
-              Betal {formatKr(PREPAID.deposit)} ind
-            </button>
-          )}
-          {me.balance > 0 && (
-            <ConfirmButton confirm={`Send ${formatOre(me.balance)} tilbage til mit kort`} disabled={busy} onConfirm={() => void refund()}>
-              Få pengene tilbage ({formatOre(me.balance)})
-            </ConfirmButton>
-          )}
-          <ErrorText>{error}</ErrorText>
-        </Prepaid>
+        <h2>Indstillinger</h2>
+        <UsageSettings me={me} />
       </section>
     </>
   );
@@ -152,17 +104,14 @@ export function TestCheckout() {
   const { busy, error, run } = useAction();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const wanted = params.get('plan');
-  const isDeposit = params.has('indbetaling');
-  const plan = isPlanId(wanted) && wanted !== 'gratis' && wanted !== 'forbrug' ? PLANS[wanted] : PLANS.lille;
-  const interval: Interval = params.get('interval') === 'month' ? 'month' : 'year';
-  const amount = isDeposit ? PREPAID.deposit : interval === 'year' ? plan.yearly : plan.monthly;
+  const wanted = params.get('pakke');
+  const pack = PACKS[isPackId(wanted) ? wanted : 'lille'];
+  const back = params.get('tilbage') === '/app/kom-i-gang' ? '/app/kom-i-gang' : '/app/pakker';
   const confirm = () =>
     run(async () => {
-      if (isDeposit) await api('/billing/confirm-deposit', 'POST');
-      else await api('/billing/confirm-test', 'POST', { plan: plan.id, interval });
+      await api('/billing/confirm-test', 'POST', { pack: pack.id });
       await refresh();
-      navigate(isDeposit ? '/app/abonnement?indbetalt=1' : '/app/abonnement?betalt=1', { replace: true });
+      navigate(`${back}?betalt=1`, { replace: true });
     });
   return (
     <main className="narrow">
@@ -173,10 +122,8 @@ export function TestCheckout() {
       <table>
         <tbody>
           <tr>
-            <td>
-              {isDeposit ? 'MartinGPT Forbrug, indbetaling' : `MartinGPT ${plan.name}, ${interval === 'year' ? 'et år' : 'en måned'}`}
-            </td>
-            <td className="number">{formatNumber(amount)} kr.</td>
+            <td>MartinGPT {pack.name}, {formatNumber(pack.answers)} AI-svar</td>
+            <td className="number">{formatNumber(pack.price)} kr.</td>
           </tr>
         </tbody>
       </table>
@@ -185,7 +132,7 @@ export function TestCheckout() {
         <button type="button" className="button" disabled={busy} onClick={() => void confirm()}>
           Gennemfør testbetaling
         </button>
-        <button type="button" className="button quiet" onClick={() => navigate('/app/abonnement')}>
+        <button type="button" className="button quiet" onClick={() => navigate(back)}>
           Fortryd
         </button>
       </div>

@@ -108,12 +108,34 @@ async function loadSitemap(urls: string[], fetchPage: SafeFetch): Promise<string
   return found.slice(0, 2000);
 }
 
-function explain(error: unknown, host: string): UserError {
+/** The site's own fault, said so plainly: an error code alone looks like our program broke. */
+const NOT_US = 'Det er ikke en fejl hos MartinGPT.';
+
+/** Why we could not reach a site at all, in words the owner can act on. */
+export function explain(error: unknown, host: string): UserError {
   const code = error instanceof FetchError ? error.code : 'network';
   if (code === 'blocked' || code === 'invalid') return new UserError('Den adresse kan vi ikke læse. Brug en offentlig hjemmeside.');
-  if (code === 'timeout') return new UserError(`${host} svarede ikke i tide. Prøv igen om lidt.`);
+  if (code === 'timeout') return new UserError(`${host} er for længe om at svare, så vi gav op. ${NOT_US} Prøv igen om lidt.`);
   if (code === 'too-large') return new UserError(`Forsiden på ${host} er for stor til, at vi kan læse den.`);
-  return new UserError(`Vi kan ikke få fat i ${host}. Tjek, at adressen er stavet rigtigt.`);
+  return new UserError(`Vi kan ikke finde ${host}. Tjek, at adressen er stavet rigtigt.`);
+}
+
+/** Why a site said no, or null if it answered. */
+export function explainStatus(status: number, host: string): UserError | null {
+  if (status === 404 || status === 410) return new UserError(`${host} findes ikke på den adresse. Tjek, at den er stavet rigtigt.`);
+  // Big shops answer robots with "too many requests" whatever we do: it is bot protection too.
+  if (status === 429) {
+    return new UserError(`${host} lukker ikke automatiske besøg ind lige nu. Store sider beskytter sig ofte mod robotter. ${NOT_US} Prøv igen senere, eller prøv en anden side.`);
+  }
+  if (status >= 500) return new UserError(`${host} har selv problemer lige nu og svarer ikke. ${NOT_US} Prøv igen om lidt.`);
+  // Other refusals (403 and home-made codes like Simply.com's 455) are bot protection. We don't sneak past it.
+  if (status >= 400) {
+    return new UserError(
+      `${host} er beskyttet mod automatiske besøg, så vi må ikke læse den. ${NOT_US} ` +
+        `Er det din side, kan dit webhotel give læseren “${USER_AGENT.split('/')[0]}” adgang.`,
+    );
+  }
+  return null;
 }
 
 const textLength = (page: ExtractedPage) => page.blocks.reduce((sum, b) => sum + b.text.length, 0);
@@ -136,17 +158,8 @@ export async function crawlSite(input: string, options: CrawlOptions): Promise<C
       throw explain(e, start.hostname);
     });
   }
-  if (first.status === 404 || first.status === 410) throw new UserError(`${start.hostname} svarede med fejl ${first.status}. Tjek adressen.`);
-  if (first.status === 429 || first.status >= 500) {
-    throw new UserError(`${start.hostname} svarer ikke lige nu (fejl ${first.status}). Prøv igen om lidt.`);
-  }
-  // Other refusals (403 and home-made codes like Simply.com's 455) are bot protection. We don't sneak past it.
-  if (first.status >= 400) {
-    throw new UserError(
-      `${start.hostname} afviser automatiske besøg (fejl ${first.status}), så vi kan ikke læse siden. ` +
-        `Er det din side, kan dit webhotel tillade læseren “${USER_AGENT.split('/')[0]}”.`,
-    );
-  }
+  const refused = explainStatus(first.status, start.hostname);
+  if (refused) throw refused;
   if (first.contentType && !/html|text\/plain/i.test(first.contentType)) {
     throw new UserError('Adressen peger på en fil og ikke en hjemmeside.');
   }

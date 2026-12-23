@@ -3,7 +3,7 @@
 En dansk chatbot til små virksomheders hjemmesider. Du skriver en webadresse, og botten læser siden. Den findes i to udgaver:
 
 - **Knap-bot** (gratis-planen): kunden trykker sig frem gennem emner fra hjemmesiden og kan ikke skrive frit. Ingen AI, ingen udgift, og den kan ikke sige noget, der ikke står på siden (`server/rag/menu.ts`).
-- **AI-chat** (Lille, Mellem, Stor og Forbrug): kunden skriver, og en AI svarer ud fra siden. Kender den ikke svaret, siger den det og tilbyder kunden at skrive en besked. Kan AI'en ikke svare (ingen model, månedens svar eller saldoen brugt, model nede), skifter chatten til knapperne i stedet for at gætte.
+- **AI-chat** (pakkerne Lille, Mellem og Stor): ejeren køber AI-svar på forhånd, og de udløber ikke. Kunden skriver, og en AI svarer ud fra siden. Kender den ikke svaret, siger den det og tilbyder kunden at skrive en besked. Kan AI'en ikke svare (ingen model, svarene brugt, model nede), skifter chatten til knapperne i stedet for at gætte. Ejeren kan i stedet vælge at skjule chatten, når svarene er brugt.
 
 Priserne og CVR-teksten er pladsholdere.
 
@@ -30,7 +30,7 @@ Kopiér `.env.example` til `.env`. Intet af det er nødvendigt for at prøve sid
 |---|---|---|
 | Claude (bedre og hurtigere svar) | `ANTHROPIC_API_KEY` | Den gratis model på serveren bruges |
 | Supabase (database) | `DATABASE_URL` fra Connect, Transaction pooler. Tabellerne oprettes af sig selv | Databasen ligger i `data/` |
-| Stripe (betaling) | `STRIPE_SECRET_KEY`. Webhook til `/api/billing/webhook` med alle `customer.subscription.*`-hændelser og `checkout.session.completed` (indbetalinger til Forbrug), og `STRIPE_WEBHOOK_SECRET` | Testbetaling uden penge |
+| Stripe (betaling) | `STRIPE_SECRET_KEY`. Webhook til `/api/billing/webhook` med `checkout.session.completed` (køb af pakker) og `payment_intent.succeeded` (automatisk optankning, som banken godkendte bagefter), og `STRIPE_WEBHOOK_SECRET` | Testbetaling uden penge |
 | Mail | `SMTP_URL` og `MAIL_FROM` | Mails skrives i serverens log |
 | Drift | `NODE_ENV=production`, `PUBLIC_URL=https://…`, `TRUST_PROXY=true` bag en proxy | Testlogin og testbetaling er slået til |
 
@@ -78,3 +78,7 @@ Nogle webhoteller (fx Simply.com med fejl 455) afviser automatiske besøg. Botte
 ## Ikke prøvet mod den rigtige tjeneste
 
 Claude og Stripe er kun testet mod efterligninger, og Supabase kun mod en lokal Postgres, fordi der ikke var nøgler. Mail er ikke prøvet med en rigtig mailserver. Lav et køb i Stripes testtilstand, før du åbner for betaling.
+
+## Det mangler
+
+Se `docs/mangler.md`: telefonnummer og rigtig e-mail, Stripe, moms, CVR og andet, der skal på plads, før rigtige kunder kan komme til. Priser og fortjeneste står i `docs/priser-og-trafik.md`.

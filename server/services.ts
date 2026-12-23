@@ -8,15 +8,22 @@ import type { Llm } from './rag/llm/types.ts';
 export interface Services {
   db: Db;
   indexer: Indexer;
+  /** Answers for bought answers: Claude, or the local model when there is no key. */
   llm: Llm | null;
+  /** Answers for the free version and the landing page demo: the local model, or null for buttons. */
+  freeLlm: Llm | null;
   billing: StripeBilling | TestBilling;
   mailer: Mailer;
+  /** Fetches customers' pages without reaching our own network. */
+  fetch: SafeFetch;
 }
 
-export const createServices = (db: Db, llm: Llm | null, fetch: SafeFetch): Services => ({
+export const createServices = (db: Db, llm: Llm | null, fetch: SafeFetch, freeLlm: Llm | null = null): Services => ({
   db,
   llm,
+  freeLlm,
   indexer: new Indexer(db, fetch),
   billing: createBilling(db),
   mailer: createMailer(),
+  fetch,
 });

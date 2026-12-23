@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { isPlanId, PLANS } from '../../../shared/plans.ts';
+import { isPackId, PACKS } from '../../../shared/plans.ts';
 import type { Bot } from '../../../shared/types.ts';
 import { NarrowPage, usePageTitle } from '../components/Layout.tsx';
 import { TestLoginButton } from '../components/TestLogin.tsx';
@@ -66,28 +66,34 @@ export function Signup() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
 
-  const planParam = params.get('plan');
-  const plan = isPlanId(planParam) && planParam !== 'gratis' ? planParam : null;
-  const interval = params.get('interval') === 'month' ? 'month' : 'year';
+  const packParam = params.get('pakke');
+  const pack = isPackId(packParam) ? packParam : null;
   const url = params.get('url');
+  // Everyone new goes through the setup guide, with the pack they picked on the landing page.
+  const guide = `/app/kom-i-gang${pack ? `?pakke=${pack}` : ''}`;
 
-  // Someone who picked a plan while logged in should go straight to paying for it.
+  // Someone who was logged in already goes straight on; a new account goes to the guide below.
+  const signingUp = useRef(false);
   useEffect(() => {
-    if (me && !busy) navigate(plan ? `/app/abonnement?plan=${plan}&interval=${interval}` : '/app', { replace: true });
-  }, [me, busy, plan, interval, navigate]);
+    if (me && !busy && !signingUp.current) navigate(pack ? '/app/pakker' : '/app', { replace: true });
+  }, [me, busy, pack, navigate]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     const { email, password } = formData(event);
+    signingUp.current = true;
     void run(async () => {
-      await api('/auth/signup', 'POST', { email, password });
-      const created = url ? await api<{ bot: Bot }>('/bots', 'POST', { url }).catch(() => null) : null;
+      await api('/auth/signup', 'POST', { email, password }).catch((error: unknown) => {
+        signingUp.current = false;
+        throw error;
+      });
+      if (url) await api<{ bot: Bot }>('/bots', 'POST', { url }).catch(() => null);
       await refresh();
-      navigate(plan ? `/app/abonnement?plan=${plan}&interval=${interval}` : created ? `/app/bot/${created.bot.id}/udseende` : '/app');
+      navigate(guide);
     });
   };
   return (
     <NarrowPage title="Opret konto">
-      <p>{plan ? `Opret en konto først. Derefter betaler du for ${PLANS[plan].name}.` : 'Det er gratis, og du skal ikke bruge betalingskort.'}</p>
+      <p>{pack ? `Opret en konto først. Derefter sætter vi botten op, og du betaler for ${PACKS[pack].name}.` : 'Det er gratis, og du skal ikke bruge betalingskort.'}</p>
       <form className="form" onSubmit={submit}>
         <Field label="E-mail"><input name="email" type="email" autoComplete="email" required /></Field>
         <Field label="Adgangskode" hint="Mindst 10 tegn"><input name="password" type="password" autoComplete="new-password" minLength={10} required /></Field>

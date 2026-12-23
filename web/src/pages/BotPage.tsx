@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
-import { NavLink, Outlet, useOutletContext, useParams } from 'react-router';
+import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router';
+import type { ReactNode } from 'react';
 import { rememberBot } from './Bots.tsx';
 import type { Bot } from '../../../shared/types.ts';
 import { CrawlProgress } from '../components/CrawlProgress.tsx';
-import { usePageTitle } from '../components/Layout.tsx';
+import { usePageTitle, useTopBarSection } from '../components/Layout.tsx';
 import { ErrorText, Loading } from '../components/ui.tsx';
 import { api, useAction, useApi } from '../lib/api.ts';
 
@@ -19,6 +20,19 @@ export function BotPage() {
   const { data, error, reload } = useApi<{ bot: Bot }>(`/bots/${id}`, 2000);
   const retry = useAction();
   usePageTitle(data?.bot.company);
+  const company = data?.bot.company;
+  const base = `/app/bot/${id}`;
+  // The bot's name and tabs sit in the top bar: one header, and the rest of the screen for the page.
+  const section: ReactNode = company ? (
+    <nav className="topbar-section" aria-label="Bottens sider">
+      <Link className="section-name" to="/app/botter" title="Alle dine hjemmesider">{company}</Link>
+      <NavLink to={base} end>Beskeder</NavLink>
+      <NavLink to={`${base}/svar`}>Svar</NavLink>
+      <NavLink to={`${base}/udseende`}>Udseende</NavLink>
+      <NavLink to={`${base}/statistik`}>Statistik</NavLink>
+    </nav>
+  ) : null;
+  useTopBarSection(section, `${base}|${company ?? ''}`);
   useEffect(() => {
     if (id) rememberBot(id);
   }, [id]);
@@ -33,16 +47,7 @@ export function BotPage() {
 
   return (
     <>
-      <div className="bot-head">
-        <h1>{bot.company}</h1>
-        <a href={bot.url} target="_blank" rel="noopener">{bot.host}</a>
-      </div>
-      <nav className="tabs" aria-label="Bottens sider">
-        <NavLink to="." end>Beskeder</NavLink>
-        <NavLink to="svar">Svar</NavLink>
-        <NavLink to="udseende">Udseende</NavLink>
-        <NavLink to="statistik">Statistik</NavLink>
-      </nav>
+      <h1 className="sr-only">{bot.company}</h1>
       {reading && <CrawlProgress bot={bot} />}
       {bot.statusMessage && (
         <div className="notice" role="alert">

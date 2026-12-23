@@ -2,7 +2,7 @@
 
 Research og overslag fra 17. december 2026. Tallene er skøn. Opdatér dem, når der er rigtige målinger fra kunder.
 
-Priserne i koden står i `shared/plans.ts`. Ændrer du dem der, så ret også tabellerne i afsnit 4.
+Priserne i koden står i `shared/plans.ts`. Ændrer du dem der, så ret også tabellen i afsnit 4.
 
 ## 1. Hvad koster et AI-svar?
 
@@ -56,71 +56,59 @@ Formel: besøgende × 3 % × 3 svar × pris pr. svar.
 
 ## 4. Vores priser
 
-Besluttet 17. december 2026. Lille blev hævet fra 29 til 39 kr. den 18. december: lidt mere luft, og stadig langt under konkurrenterne. Vi droppede idéen om en "introduktionspris" med banner; det gør siden mere forvirrende. Princippet er:
+**Fra 20. december 2026 sælger vi forudbetalte pakker, ligesom et taletidskort.** Abonnementerne, årlig betaling, Forbrug og "ekstra svar" er væk.
 
-- **Mindst ca. 200 % avance i værste fald.** Værste fald er en kunde, der bruger alle sine AI-svar. Kunden betaler så cirka 3 gange det, svarene og betalingen koster os.
-- **Din tid skal ikke betales.** Prisen dækker AI, Stripe og en bid af serveren, og intet andet.
-- **Taget fra loftet over svar.** Når loftet er nået, skifter chatten til knapper, så en kunde aldrig kan koste mere end tabellen siger.
-
-**Avance** = (pris − udgift) / udgift. 200 % betyder, at vi tjener det dobbelte af det, det koster os.
-**Dækningsgrad** = (pris − udgift) / pris. Det er den andel af prisen, vi beholder.
-
-### Faste planer
-
-Udgifterne er AI-svar med Haiku (ca. 0,55 øre pr. svar) plus Stripe (1,5 % + 1,80 kr. pr. betaling). "Typisk" betyder, at kunden bruger 30 % af sine svar. Det er et gæt, indtil der er rigtige kunder.
-
-| Plan | Pris/md | AI-svar | Ca. samtaler | Besøgende/md | Udgift, værste fald | Avance, værste fald | Avance, typisk |
-|---|---|---|---|---|---|---|---|
-| Gratis | 0 kr. | 25 (ejerens prøver) | knapper | | ca. 0,15 kr. | | |
-| Lille | 39 kr. | 1.000 | 330 | op til 10.000 | 7,89 kr. | 394 % | ca. 865 % |
-| Mellem | 99 kr. | 5.000 | 1.670 | op til 50.000 | 30,79 kr. | 222 % | ca. 760 % |
-| Stor | 349 kr. | 20.000 | 6.670 | op til 200.000 | 117,04 kr. | 198 % | ca. 770 % |
-| Efter aftale | | | | over 200.000 | | | |
-
-Betalt årligt (2 måneder gratis): Lille 390 kr., Mellem 990 kr. og Stor 3.490 kr. om året. Stripe-gebyret bliver mindre, men kunden betaler også mindre. Avancen i værste fald er da Lille ca. 430 %, Mellem ca. 185 % og Stor ca. 155 %.
-
-Udgift i værste fald, regnet ud for Lille, månedlig betaling:
-
-- AI-svar: 1.000 × 0,55 øre = 5,50 kr.
-- Stripe: 1,5 % af 39 kr. + 1,80 kr. = 2,39 kr.
-- I alt 7,89 kr. Tilbage er 31,11 kr., og 31,11 / 7,89 = 394 %.
-
-**Serveren** er ikke med i tabellen, fordi den er en fast udgift. Koster den for eksempel 100 kr. om måneden, skal der cirka 4 Lille-kunder til at betale den.
-
-**Moms:** Du skal momsregistreres, når salget over 12 måneder passerer 50.000 kr. Tjek grænsen på skat.dk. Siden siger ikke, om priserne er med eller uden moms. Erhvervskunder forventer normalt priser uden moms.
-
-**Skifter du til en dyrere model, holder tallene ikke.** Med Sonnet koster et svar cirka 20 gange mere. En Lille-kunde kunne så koste op til 110 kr. i AI, og du ville tabe penge. Sænk loftet eller hæv prisen før et modelskifte.
-
-### Forbrug (betal efter forbrug)
-
-- Kunden betaler 100 kr. ind på forhånd. Du lægger aldrig ud for AI'en.
-- Hvert AI-svar trækker 3 øre fra saldoen. En samtale er cirka 9 øre.
-- Når saldoen er brugt, svarer botten med knapper.
-- Kunden kan til enhver tid trykke "Få pengene tilbage". Så sender vi resten tilbage til kortet, de nyeste betalinger først.
-- Pengene udløber ikke.
-
-Indstillingerne ligger i `PREPAID` i `shared/plans.ts`.
-
-Stripe beholder gebyret (ca. 3,30 kr. af 100 kr.), også når vi betaler penge tilbage. Hvad tjener vi på en indbetaling på 100 kr.?
-
-| Kunden bruger | Svar | Indtægt | AI | Stripe | Tilbage til os | Avance |
+| Pakke | Pris | AI-svar | Ca. samtaler | Pr. svar | Udgift, alt brugt | Avance |
 |---|---|---|---|---|---|---|
-| Alle 100 kr. | 3.333 | 100 kr. | 18,33 kr. | 3,30 kr. | 78,37 kr. | 362 % |
-| 30 kr., får 70 kr. tilbage | 1.000 | 30 kr. | 5,50 kr. | 3,30 kr. | 21,20 kr. | 241 % |
-| 5 kr., får 95 kr. tilbage | 167 | 5 kr. | 0,92 kr. | 3,30 kr. | 0,78 kr. | 18 % |
-| 0 kr., får alt tilbage | 0 | 0 kr. | 0 kr. | 3,30 kr. | −3,30 kr. | tab |
+| Gratis | 0 kr. | knapper | | | | |
+| Lille | 49 kr. | 1.000 | 330 | 4,9 øre | 8,04 kr. | ca. 510 % |
+| Mellem | 199 kr. | 5.000 | 1.670 | 4,0 øre | 32,28 kr. | ca. 515 % |
+| Stor | 599 kr. | 20.000 | 6.670 | 3,0 øre | 120,79 kr. | ca. 395 % |
 
-Vi går i nul, når kunden har brugt cirka 4 kr. (ca. 135 svar eller 45 samtaler). Den eneste risiko er gebyret på 3,30 kr., hvis nogen betaler ind og straks vil have alt tilbage. Bliver det et problem, kan gebyret trækkes fra tilbagebetalingen. Det skal så skrives tydeligt på siden.
+Udgift = AI-svar med Haiku (0,55 øre pr. svar) + Stripe (1,5 % + 1,80 kr. pr. betaling).
 
-**Forbrug eller Lille?** Med 3 % chat og 3 svar pr. samtale koster Forbrug 0,27 kr. pr. 100 besøgende om måneden. Ved ca. 14.400 besøgende koster Forbrug det samme som Lille (men Lille dækker kun op til ca. 10.000). Under det er Forbrug billigst, over det er en fast plan billigst. Regneren på forsiden siger det samme til kunden.
+**Hvad tjener vi, når hele pakken er brugt?**
 
-**Ikke bygget endnu:**
+| Pakke | Pris | Stripe | AI | Tilbage til os | Andel af prisen |
+|---|---|---|---|---|---|
+| Lille | 49 kr. | 2,54 kr. | 5,50 kr. | 40,97 kr. | 84 % |
+| Mellem | 199 kr. | 4,79 kr. | 27,50 kr. | 166,72 kr. | 84 % |
+| Stor | 599 kr. | 10,79 kr. | 110,00 kr. | 478,22 kr. | 80 % |
 
-- Mail, når saldoen er ved at være brugt.
-- Automatisk påfyldning.
-- Kvittering fra os. Stripe kan sende kvitteringer, hvis det er slået til.
+Tallene er før moms, skat og faste udgifter (server, domæne). Opkræver vi moms, går en femtedel af en pris inklusive moms til staten. Fortjenesten pr. pakke er den samme, uanset hvor hurtigt kunden bruger den; den kommer bare på forskellige tidspunkter. Svarene udløber ikke, så vi regner altid med, at de bliver brugt. Der er intet "typisk forbrug", der giver ekstra avance.
 
-Stripe kan måske afvise at betale meget gamle betalinger tilbage, eller kortet kan være lukket. Så bliver pengene stående på saldoen, og kunden får besked om at skrive til os. Pengene må så overføres på en anden måde.
+- **Svarene udløber ikke.** Nye pakker lægges oven i dem, kunden har. Penge for købte svar betales ikke tilbage. Det står i vilkårene.
+- **Større pakke = billigere pr. svar.**
+- **Automatisk optankning** (valgfri): når 90 % af den seneste optankning er brugt, køber vi den pakke, kunden har valgt, med det gemte kort. Kunden får altid en kvittering på mail. Afviser banken, får kunden en mail om det, og vi prøver igen tidligst 6 timer efter.
+- **Mails** (kan slås fra): ved 80 % brugt, hvis automatisk optankning er slået fra, og når svarene er brugt. Mailen siger, hvor mange svar kunden bruger om måneden, hvor længe resten rækker, og hvor længe hver pakke ville række.
+- **Når svarene er brugt**, vælger kunden selv: gratis knapper eller skjul chatten.
+- **Gratis** giver knapper, 1 hjemmeside og 15 sider. Har man købt én pakke, får man 3 hjemmesider, 500 sider og ingen "Lavet med MartinGPT".
+- Gamle saldoer fra Forbrug blev lavet om til svar til 5 øre stykket.
+
+Alt står i `shared/plans.ts` (`PACKS`, `WARN_AT`, `REFILL_AT`, `LIMITS`). Mailene og optankningen ligger i `server/billing/usage.ts`.
+
+### Hvorfor ikke abonnement?
+
+De fleste SaaS-firmaer sælger abonnement, fordi:
+
+- **Faste, forudsigelige indtægter.** Investorer og banker værdisætter et firma efter de månedlige indtægter.
+- **Mange betaler for mere, end de bruger.** Kunder køber en plan "for en sikkerheds skyld" og bruger den halvt. Det er ren fortjeneste.
+- **Folk glemmer at opsige.** Det holder på kunder, der ellers ville være gået.
+- **Det dækker faste udgifter** som server og support, også når kunden ikke bruger noget.
+
+For os passer pakker bedre:
+
+- Vores udgift er næsten kun pr. svar, så vi taber aldrig på en pakke.
+- Små virksomheder har få og svingende besøg. En frisør med 2.000 besøgende bruger ca. 180 svar om måneden, så Lille rækker i ca. 5 måneder. Et abonnement ville føles som spild.
+- Det er nemt at forstå, og der er ingen binding. Det er et salgsargument over for konkurrenterne, der tager 199–1.500 kr. om måneden.
+
+Ulempen er, at vi tjener mindre på kunder, der bruger lidt, og at indtægten svinger. Serveren (fx 100 kr. om måneden) skal betales af ca. 3 Lille-pakker om måneden på tværs af alle kunder.
+
+### Opsætningsguiden
+
+Nye konti går gennem `/app/kom-i-gang`: hjemmeside → gratis eller pakke, automatisk optankning og hvad der sker, når svarene er brugt → betal → sæt linjen på siden, med hjælp på mail (og telefon, når `CONTACT_PHONE` i `shared/plans.ts` er udfyldt). Konti fra før guiden tæller som færdige. Testkontoen har et link til at prøve guiden.
+
+**Ikke bygget endnu:** kvittering fra os (Stripe kan sende dem, hvis det er slået til).
 
 ## 5. Hvad tager andre?
 
@@ -138,7 +126,7 @@ Research 17. december 2026. Tallene kommer mest fra udbydernes egne sider eller 
 | SiteGPT | 39–59 dollar (ca. 250–380 kr.) om måneden |
 | Tidio | Fra ca. 24 dollar. AI'en Lyro fra 32,50 dollar for 50 samtaler |
 
-Til sammenligning koster en samtale hos os ca. 9 øre på Forbrug og under 9 øre på de faste planer. Intercom tager ca. 6,40 kr. for én samtale. Vores Lille til 39 kr. er cirka en femtedel af de billigste danske planer.
+Til sammenligning koster en samtale hos os ca. 9–15 øre, alt efter pakken. Intercom tager ca. 6,40 kr. for én samtale. Vores Lille til 49 kr. rækker typisk flere måneder for en lille side.
 
 Vi er så billige, fordi vi bruger en billig model, sender kun de relevante dele af siden og ikke regner timer med. Det kan vi altid hæve senere. Det er sværere at sætte prisen ned for kunder, der har vænnet sig til en høj pris.
 
@@ -152,3 +140,7 @@ Vi er så billige, fordi vi bruger en billig model, sender kun de relevante dele
 - Udenlandske chatbot-priser: https://chatthing.ai/guides/ai-chatbot-pricing, https://www.whisperchat.ai/pricing/ai-chatbot-pricing, https://insertchat.com/blog/chatbot-pricing
 - Stripe-gebyrer i Danmark (tjek også Stripes egen side): https://jit.nu/betalingsgateway-priser-sammenligning/, https://www.approly.com/blog/stripe-vs-mollie-vs-quickpay-webshop-2026
 - Chat-andel: https://zappiqai.com/blog/website-chatbot-statistics, https://greetnow.com/blog/chatbot-statistics, https://wonderchat.io/blog/b2b-website-conversion-report-2026
+
+## Den gratis version
+
+Den gratis version og prøven på forsiden svarer med en lille lokal AI (Qwen), der kører på vores egen server. Den koster ikke noget pr. svar, kun serverens strøm og processor. Den er langsommere og svarer enklere end Claude Haiku, og det er netop grunden til at købe en pakke. Når en pakkes svar er brugt, skifter chatten til den gratis AI, med mindre ejeren har valgt at skjule den.

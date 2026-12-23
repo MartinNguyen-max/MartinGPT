@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { LAUNCHER_ICONS, LAUNCHER_STYLES, type Launcher, type LauncherIcon } from '../../../../shared/launcher.ts';
-import { PLANS } from '../../../../shared/plans.ts';
+import { LIMITS } from '../../../../shared/plans.ts';
+import { Install } from '../../components/Install.tsx';
 import type { ChatMode, Tone } from '../../../../shared/types.ts';
-import { SitePreview } from '../../components/SitePreview.tsx';
-import { ModeSwitch } from '../../components/Shopfront.tsx';
+import { SitePreview, useFrontPage } from '../../components/SitePreview.tsx';
 import { ConfirmButton, ErrorText, Field } from '../../components/ui.tsx';
 import { api, useAction } from '../../lib/api.ts';
 import { useSession } from '../../lib/session.tsx';
@@ -18,43 +18,11 @@ const TONES: [Tone, string][] = [
 
 const COLOURS = ['#143d33', '#2f6fb0', '#7b3f7a', '#c0392b', '#d0661e', '#1f8a8a', '#3d3d3d', '#b0306a'];
 
-const GUIDES: [platform: string, steps: string][] = [
-  ['WordPress', 'Installér et plugin, der kan indsætte kode i bunden af siden, fx WPCode. Sæt linjen ind under “Footer”, og gem.'],
-  ['Shopify', 'Onlinebutik → Temaer → Rediger kode. Åbn theme.liquid, og sæt linjen ind lige før </body>.'],
-  ['Wix', 'Indstillinger → Brugerdefineret kode. Tilføj linjen i body på alle sider. Kan kræve et betalt Wix-abonnement.'],
-  ['Squarespace', 'Indstillinger → Code Injection. Sæt linjen ind under Footer.'],
-  ['Andre', 'Sæt linjen ind lige før </body> på alle sider, eller send den til den, der laver din hjemmeside.'],
-];
-
 function LauncherIconSvg({ icon }: { icon: LauncherIcon }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="icon">
       {LAUNCHER_ICONS[icon].paths.map((d) => <path key={d} d={d} />)}
     </svg>
-  );
-}
-
-function Install({ siteKey, host }: { siteKey: string; host: string }) {
-  const [copied, setCopied] = useState(false);
-  const snippet = `<script src="${location.origin}/widget.js" data-site-key="${siteKey}" defer></script>`;
-  const copy = async () => {
-    await navigator.clipboard.writeText(snippet);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
-  };
-  return (
-    <details className="install">
-      <summary>Sæt chatten på din side</summary>
-      <p>Det gør du én gang. Kopiér linjen, og sæt den ind på din hjemmeside.</p>
-      <pre className="snippet"><code>{snippet}</code></pre>
-      <button type="button" className="button small" onClick={copy}>{copied ? 'Kopieret' : 'Kopiér linjen'}</button>
-      <dl className="guides">
-        {GUIDES.map(([platform, steps]) => (
-          <div key={platform}><dt>{platform}</dt><dd>{steps}</dd></div>
-        ))}
-      </dl>
-      <p className="muted">Den virker kun på {host}. Nævn chatten i din privatlivspolitik.</p>
-    </details>
   );
 }
 
@@ -64,9 +32,12 @@ export function Appearance() {
   const navigate = useNavigate();
   const save = useAction();
   const remove = useAction();
-  const plan = me ? PLANS[me.plan] : PLANS.gratis;
-  const [mode, setMode] = useState<ChatMode>(plan.chat);
+  const limits = LIMITS[me?.tier ?? 'gratis'];
+  // The preview answers the way visitors are answered: Claude with bought answers, else the free AI.
+  const paid = Boolean(me && me.answersLeft > 0);
+  const mode: ChatMode = (paid ? config?.engine : config?.freeEngine) === 'extract' ? 'menu' : 'ai';
   const [saved, setSaved] = useState(false);
+  const page = useFrontPage(bot.siteKey);
   const [form, setForm] = useState({
     name: bot.name, company: bot.company, color: bot.color, tone: bot.tone, welcome: bot.welcome, notifyEmail: bot.notifyEmail,
     launcher: bot.launcher,
@@ -169,16 +140,18 @@ export function Appearance() {
         <div className="design-preview">
           <SitePreview
             host={bot.host}
+            page={page}
             mode={mode}
             bot={{
               siteKey: bot.siteKey, name: form.name || bot.name, company: form.company || bot.company, color: form.color,
-              welcome: form.welcome, suggestions: bot.suggestions, branding: plan.branding, privacyUrl: `${location.origin}/privatliv`,
+              welcome: form.welcome, suggestions: bot.suggestions, branding: limits.branding, privacyUrl: `${location.origin}/privatliv`,
               mode, launcher: { ...form.launcher, text: form.launcher.text.trim() || bot.launcher.text },
             }}
           />
           <div className="preview-note">
-            <ModeSwitch value={mode} onChange={setMode} aiReady={config ? config.engine !== 'extract' : true} />
-            <span className="muted">Tryk på knappen, og prøv chatten.</span>
+            <span className="muted">
+              Tryk på knappen, og prøv chatten. {mode === 'ai' && (paid ? 'Her svarer Claude Haiku.' : 'Her svarer den gratis AI.')}
+            </span>
           </div>
         </div>
       </div>

@@ -16,16 +16,21 @@ const fetchSite: SafeFetch = async (url) => ({
 
 let reply = '';
 let seen = '';
-const llm: Llm = {
-  name: 'claude',
+let answeredBy = '';
+const fake = (name: 'claude' | 'local'): Llm => ({
+  name,
   async *stream({ system, prompt }) {
     seen = `${system}\n${prompt}`;
+    answeredBy = name;
     if (reply === 'CRASH') throw new Error('model is down');
     yield* reply.match(/.{1,7}/gs) ?? [];
   },
-};
+});
+const llm = fake('claude');
+const freeLlm = fake('local');
 
 let db: Db;
+let services: ReturnType<typeof createServices>;
 let app: ReturnType<typeof createApp>;
 let quoting: ReturnType<typeof createApp>;
 
@@ -60,15 +65,16 @@ let bot: Bot;
 
 beforeAll(async () => {
   db = await openPglite();
-  app = createApp(createServices(db, llm, fetchSite));
+  services = createServices(db, llm, fetchSite, freeLlm);
+  app = createApp(services);
   quoting = createApp(createServices(db, null, fetchSite));
   expect((await anna.call('/auth/signup', 'POST', { email: 'Anna@x.example', password: 'langtkodeord1' })).status).toBe(201);
   expect((await bo.call('/auth/signup', 'POST', { email: 'bo@x.example', password: 'langtkodeord2' })).status).toBe(201);
   bot = (await anna.call<{ bot: Bot }>('/bots', 'POST', { url: 'salon.example' })).data.bot;
   await vi.waitFor(async () => expect((await anna.call<{ bot: Bot }>(`/bots/${bot.id}`)).data.bot.status).toBe('ready'), { timeout: 60_000, interval: 300 });
   bot = (await anna.call<{ bot: Bot }>(`/bots/${bot.id}`)).data.bot;
-  // Visitors only get AI on a paid plan.
-  await db.query(`update users set plan = 'lille' where email = 'anna@x.example'`);
+  // Visitors only get AI while the owner has bought answers.
+  await db.query(`update users set plan = 'pakke', answers_left = 1000, answers_filled = 1000 where email = 'anna@x.example'`);
 });
 
 async function menu(node: string, conversationId?: string) {
@@ -127,8 +133,10 @@ describe('bots', () => {
     const widget = await app.request(`/api/widget/${bot.siteKey}`, { headers: { origin: 'https://salon.example' } });
     expect(((await widget.json()) as { launcher: unknown }).launcher).toEqual(launcher);
   });
-  it('holds the free plan to one bot', async () => {
-    expect((await anna.call('/bots', 'POST', { url: 'to.example' })).status).toBe(402);
+  it('holds the free version to one site', async () => {
+    await db.query(`update users set plan = 'gratis' where email = 'anna@x.example'`);
+    expect((await anna.call('/bots', 'POST', { url: 'to.example' })).data.error).toMatch(/gratis version dækker én/);
+    await db.query(`update users set plan = 'pakke' where email = 'anna@x.example'`);
   });
 });
 
@@ -170,12 +178,26 @@ describe('chat', () => {
     expect(text).not.toContain('450');
     expect(done(events)).toMatchObject({ showMenu: true });
   });
-  it('gives visitors on the free plan buttons, but lets the owner try the AI', async () => {
-    await db.query(`update users set plan = 'gratis' where email = 'anna@x.example'`);
+  it('answers with the free model without bought answers, and with Claude while there are some', async () => {
+    await db.query(`update users set plan = 'gratis', answers_left = 0 where email = 'anna@x.example'`);
+    const [before] = await db.query<{ ai_answers: number }>(`select coalesce(sum(ai_answers), 0)::int as ai_answers from usage`);
     reply = 'Et herreklip koster 320 kr.';
-    expect(done((await ask(bot.siteKey, 'Hvad koster et herreklip?')).events)).toMatchObject({ showMenu: true });
-    expect((await ask(bot.siteKey, 'Hvad koster et herreklip?', { origin: 'http://localhost:8787' })).text).toBe(reply);
-    await db.query(`update users set plan = 'lille' where email = 'anna@x.example'`);
+    expect((await ask(bot.siteKey, 'Hvad koster et herreklip?')).text).toBe(reply);
+    expect(answeredBy).toBe('local');
+    expect((await (await app.request(`/api/widget/${bot.siteKey}`, { headers: { origin: 'https://salon.example' } })).json()).mode).toBe('ai');
+    // Free answers are not counted as bought ones.
+    const [after] = await db.query<{ ai_answers: number }>(`select coalesce(sum(ai_answers), 0)::int as ai_answers from usage`);
+    expect(after!.ai_answers).toBe(before!.ai_answers);
+    await db.query(`update users set plan = 'pakke', answers_left = 1000 where email = 'anna@x.example'`);
+    await ask(bot.siteKey, 'Hvad koster et herreklip?');
+    expect(answeredBy).toBe('claude');
+  });
+  it('shows the front page in a sandbox with no scripts', async () => {
+    const response = await app.request(`/api/side/${bot.siteKey}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-security-policy')).toMatch(/^sandbox; default-src 'none'/);
+    expect(await response.text()).toContain('Herreklip koster 320 kr.');
+    expect((await app.request('/api/side/sk_findes_ikke')).status).toBe(404);
   });
   it("only works on the customer's own domain", async () => {
     expect((await ask(bot.siteKey, 'Hej', { origin: 'https://andensalon.example' })).status).toBe(403);
@@ -189,13 +211,19 @@ describe('chat', () => {
     await ask(bot.siteKey, 'Må jeg tage min hund med?');
     expect(seen).toContain('hunde er velkomne');
   });
-  it('switches to the buttons after the monthly limit instead of calling the model', async () => {
+  it('switches to the free model when the answers are used up, and to buttons without one', async () => {
     const { me } = (await anna.call<{ me: Me }>('/me')).data;
     await db.query('update usage set ai_answers = 1000 where user_id = $1', [me.id]);
+    await db.query('update users set answers_left = 0 where id = $1', [me.id]);
+    reply = 'Gratis svar';
+    expect((await ask(bot.siteKey, 'Hvad koster et herreklip?')).text).toBe(reply);
+    expect(answeredBy).toBe('local');
+    const withoutFree = createApp(createServices(db, llm, fetchSite));
     reply = 'Må ikke bruges';
-    const { text, events } = await ask(bot.siteKey, 'Hvad koster et herreklip?', { origin: 'http://localhost:8787' });
+    const { text, events } = await ask(bot.siteKey, 'Hvad koster et herreklip?', { target: withoutFree });
     expect(text).not.toContain(reply);
     expect(done(events)).toMatchObject({ showMenu: true });
+    await db.query('update users set answers_left = 1000 where id = $1', [me.id]);
   });
 });
 
@@ -279,43 +307,90 @@ describe('leads, statistics and deletion', () => {
     expect(stats.perDay).toHaveLength(14);
     expect(stats.unanswered.map((u) => u.question)).toContain('Sælger I cykler?');
   });
-  it('runs the test payment from start to cancellation', async () => {
-    const { url } = (await bo.call<{ url: string }>('/billing/checkout', 'POST', { plan: 'lille', interval: 'year' })).data;
-    expect(url).toBe('/betaling?plan=lille&interval=year');
-    await bo.call('/billing/confirm-test', 'POST', { plan: 'lille', interval: 'year' });
-    expect((await bo.call<{ me: Me }>('/me')).data.me.plan).toBe('lille');
-    await bo.call('/billing/cancel', 'POST');
-    expect((await bo.call<{ me: Me }>('/me')).data.me.cancelAtPeriodEnd).toBe(true);
+  it('sells packs that add up and never expire', async () => {
+    const me = async () => (await bo.call<{ me: Me }>('/me')).data.me;
+    expect(await me()).toMatchObject({ tier: 'gratis', answersLeft: 0, setupDone: false });
+    expect((await bo.call('/billing/buy', 'POST', { pack: 'kæmpe' })).data.error).toMatch(/pakke/);
+    const { url } = (await bo.call<{ url: string }>('/billing/buy', 'POST', { pack: 'mellem', returnTo: '/app/kom-i-gang' })).data;
+    expect(url).toBe('/betaling?pakke=mellem&tilbage=%2Fapp%2Fkom-i-gang');
+    await bo.call('/billing/confirm-test', 'POST', { pack: 'mellem' });
+    expect(await me()).toMatchObject({ tier: 'pakke', answersLeft: 5_000, answersFilled: 5_000 });
+    await bo.call('/billing/confirm-test', 'POST', { pack: 'lille' });
+    expect(await me()).toMatchObject({ answersLeft: 6_000, answersFilled: 6_000 });
+    expect(await db.query("select pack, amount_ore from packs p join users u on u.id = p.user_id where u.email = 'bo@x.example' order by p.created_at"))
+      .toEqual([{ pack: 'mellem', amount_ore: 19_900 }, { pack: 'lille', amount_ore: 4_900 }]);
   });
-  it('runs Forbrug: pay in, 3 øre per AI answer, buttons when empty, the rest paid back', async () => {
-    expect((await anna.call('/billing/deposit', 'POST')).data.error).toMatch(/abonnement/);
-    await db.query(`update users set plan = 'gratis' where email = 'anna@x.example'`);
-    expect((await anna.call<{ url: string }>('/billing/deposit', 'POST')).data.url).toBe('/betaling?indbetaling=1');
-    await anna.call('/billing/confirm-deposit', 'POST');
-    const me = async () => (await anna.call<{ me: Me }>('/me')).data.me;
-    expect(await me()).toMatchObject({ plan: 'forbrug', balance: 10_000 });
-
-    // The monthly cap of the old plan is used up, but Forbrug only looks at the balance.
+  it('saves the settings from the setup guide', async () => {
+    const me = async () => (await bo.call<{ me: Me }>('/me')).data.me;
+    expect((await bo.call('/me', 'PATCH', { autoRefill: 'kæmpe' })).status).toBe(400);
+    await bo.call('/me', 'PATCH', { autoRefill: 'stor', whenEmpty: 'skjul' });
+    expect(await me()).toMatchObject({ autoRefill: 'stor', whenEmpty: 'skjul', usageMails: true, setupDone: false });
+    await bo.call('/me', 'PATCH', { autoRefill: null, setupDone: true });
+    expect(await me()).toMatchObject({ autoRefill: null, whenEmpty: 'skjul', setupDone: true });
+  });
+  it('mails at 80 % and when the answers run out, and hides the chat if the owner wants', async () => {
+    const send = vi.spyOn(services.mailer, 'send');
+    const subjects = () => send.mock.calls.map(([mail]) => mail.subject);
+    const setLeft = (n: number) => db.query(`update users set answers_left = $1, answers_filled = 1000 where email = 'anna@x.example'`, [n]);
+    const widget = async (origin: string) => (await app.request(`/api/widget/${bot.siteKey}`, { headers: { origin } })).json() as Promise<{ mode: string; hidden?: boolean }>;
     reply = 'Et herreklip koster 320 kr.';
-    expect((await ask(bot.siteKey, 'Hvad koster et herreklip?')).text).toBe(reply);
-    expect((await me()).balance).toBe(9_997);
+    // Its own app, so these questions don't use up the per-minute limit of the tests after it.
+    const own = createApp(services);
+    const question = () => ask(bot.siteKey, 'Hvad koster et herreklip?', { target: own });
 
-    await db.query(`update users set balance_ore = 2 where email = 'anna@x.example'`);
-    const widget = await app.request(`/api/widget/${bot.siteKey}`, { headers: { origin: 'https://salon.example' } });
-    expect(((await widget.json()) as { mode: string }).mode).toBe('menu');
-    const empty = await ask(bot.siteKey, 'Hvad koster et dameklip?');
-    expect(done(empty.events)).toMatchObject({ showMenu: true });
-    expect((await me()).balance).toBe(2);
+    await setLeft(201);
+    await question();
+    await vi.waitFor(() => expect(subjects()).toEqual(['Du har brugt 80 % af dine AI-svar']));
+    expect(send.mock.calls[0]![0]).toMatchObject({ to: 'anna@x.example' });
+    expect(send.mock.calls[0]![0].text).toMatch(/200 AI-svar tilbage/);
+    expect(send.mock.calls[0]![0].text).toMatch(/Mellem: 5\.000 svar for 199 kr/);
+    await question();
 
-    expect((await anna.call<{ refunded: number }>('/billing/refund', 'POST')).data.refunded).toBe(2);
-    expect(await me()).toMatchObject({ plan: 'gratis', balance: 0 });
-    expect(await db.query('select amount_ore, refunded_ore from deposits')).toEqual([{ amount_ore: 10_000, refunded_ore: 2 }]);
-    expect((await anna.call('/billing/refund', 'POST')).data.error).toMatch(/ingen penge/);
+    await setLeft(1);
+    await question();
+    await vi.waitFor(() => expect(subjects()).toEqual(['Du har brugt 80 % af dine AI-svar', 'Dine AI-svar er brugt']));
+    // Used up: the free model answers instead, and the chat stays one you write in.
+    await question();
+    expect(answeredBy).toBe('local');
+    expect(await widget('https://salon.example')).toMatchObject({ mode: 'ai' });
+
+    await anna.call('/me', 'PATCH', { whenEmpty: 'skjul' });
+    expect(await widget('https://salon.example')).toMatchObject({ hidden: true });
+    expect(await widget('http://localhost:8787')).not.toHaveProperty('hidden');
+
+    // A new pack brings the AI back, and the warnings start over; with mails off, none are sent.
+    await anna.call('/billing/confirm-test', 'POST', { pack: 'lille' });
+    expect(await widget('https://salon.example')).toMatchObject({ mode: 'ai' });
+    await anna.call('/me', 'PATCH', { usageMails: false, whenEmpty: 'knapper' });
+    await setLeft(1);
+    await question();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(subjects()).toHaveLength(2);
+    await anna.call('/me', 'PATCH', { usageMails: true });
+    send.mockRestore();
+  });
+  it('tops up automatically at 90 % and always sends a receipt', async () => {
+    const send = vi.spyOn(services.mailer, 'send');
+    const own = createApp(services);
+    await anna.call('/me', 'PATCH', { autoRefill: 'lille', usageMails: false });
+    await db.query(`update users set answers_left = 101, answers_filled = 1000 where email = 'anna@x.example'`);
+    reply = 'Et herreklip koster 320 kr.';
+    await ask(bot.siteKey, 'Hvad koster et herreklip?', { target: own });
+    await vi.waitFor(async () => expect((await anna.call<{ me: Me }>('/me')).data.me).toMatchObject({ answersLeft: 1_100, answersFilled: 1_100 }));
+    await vi.waitFor(() => expect(send.mock.calls.map(([mail]) => mail.subject)).toEqual(['Vi har fyldt op med 1.000 AI-svar']));
+    expect(await db.query("select automatic from packs p join users u on u.id = p.user_id where u.email = 'anna@x.example' order by p.created_at desc limit 1"))
+      .toEqual([{ automatic: true }]);
+    await anna.call('/me', 'PATCH', { autoRefill: null, usageMails: true });
+    send.mockRestore();
   });
   it('deletes everything with the account', async () => {
+    const { id } = (await anna.call<{ me: Me }>('/me')).data.me;
     expect((await anna.call('/me', 'DELETE')).status).toBe(200);
-    for (const table of ['bots', 'chunks', 'pages', 'faqs', 'conversations', 'messages', 'leads', 'usage', 'deposits']) {
+    for (const table of ['bots', 'chunks', 'pages', 'faqs', 'conversations', 'messages', 'leads']) {
       expect(await db.query(`select 1 from ${table}`), table).toHaveLength(0);
+    }
+    for (const table of ['usage', 'packs', 'usage_notices']) {
+      expect(await db.query(`select 1 from ${table} where user_id = $1`, [id]), table).toHaveLength(0);
     }
   });
 });

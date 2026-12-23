@@ -1,28 +1,66 @@
-import { useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
+import { WARN_AT } from '../../../shared/plans.ts';
+import type { Me } from '../../../shared/types.ts';
 import { api } from '../lib/api.ts';
+import { formatNumber } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
 import { TestLoginButton } from './TestLogin.tsx';
 import { Loading, Logo } from './ui.tsx';
 
-export function TopBar() {
-  const { me, config } = useSession();
+/**
+ * The same header on every page: one menu when logged out, one when logged in, and the logo
+ * always in the same place.
+ */
+/** A page's own menu, shown inside the top bar, so the app has one header and not a stack of them. */
+const SectionContext = createContext<(section: ReactNode) => void>(() => undefined);
+
+/** Puts this page's menu in the top bar while the page is shown. Pass a key that changes when the menu does. */
+export function useTopBarSection(section: ReactNode, key: string) {
+  const set = useContext(SectionContext);
+  useEffect(() => {
+    set(section);
+    return () => set(null);
+    // The menu is rebuilt only when its key changes; the node itself is new on every render.
+  }, [set, key]);
+}
+
+export function TopBar({ section }: { section?: ReactNode } = {}) {
+  const { me, config, refresh } = useSession();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const logout = async () => {
+    await api('/auth/logout', 'POST').catch(() => undefined);
+    navigate('/');
+    await refresh();
+  };
+  const inBots = pathname === '/app' || pathname.startsWith('/app/bot') || pathname === '/app/botter';
   return (
-    <header className="topbar">
-      <Logo />
-      <nav aria-label="Hovedmenu">
-        <NavLink to="/saadan">Sådan virker det</NavLink>
-        <a href="/#priser" className="wide-only">Priser</a>
-        {config?.testLogin && !me && <TestLoginButton />}
+    <header className="topbar-wrap">
+      <div className="topbar">
+        <Logo to={me ? '/app' : '/'} />
+        {section}
         {me ? (
-          <Link className="button small" to="/app">Mine botter</Link>
+          <nav aria-label="Hovedmenu">
+            {me.isTest && (
+              <Link className="test-pill" to="/app/kom-i-gang?trin=1" title="Du er på testkontoen. Eksemplerne er opdigtede, og ingen betalinger er rigtige. Tryk for at prøve opsætningen.">
+                Testkonto
+              </Link>
+            )}
+            {!section && <NavLink to="/app" className={() => (inBots ? 'active' : '')}>Mine botter</NavLink>}
+            <NavLink to="/app/pakker">Pakker</NavLink>
+            <NavLink to="/app/konto">Konto</NavLink>
+            <button type="button" className="link" onClick={() => void logout()}>Log ud</button>
+          </nav>
         ) : (
-          <>
-            <Link to="/login">Log ind</Link>
+          <nav aria-label="Hovedmenu">
+            <NavLink to="/saadan">Sådan virker det</NavLink>
+            {config?.testLogin && <TestLoginButton />}
+            <NavLink to="/login">Log ind</NavLink>
             <Link className="button small wide-only" to="/opret">Start gratis</Link>
-          </>
+          </nav>
         )}
-      </nav>
+      </div>
     </header>
   );
 }
@@ -46,34 +84,39 @@ export function Footer() {
 
 /** The frame for logged-in pages. */
 export function AppLayout() {
-  const { me, refresh } = useSession();
+  const { me } = useSession();
   const location = useLocation();
-  const navigate = useNavigate();
+  const [section, setSection] = useState<ReactNode>(null);
   if (me === undefined) return <Loading />;
   if (me === null) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
 
-  const logout = async () => {
-    await api('/auth/logout', 'POST').catch(() => undefined);
-    navigate('/');
-    await refresh();
-  };
   return (
-    <div className="app">
-      <header className="topbar">
-        <Logo to="/app" />
-        <nav aria-label="Hovedmenu">
-          <NavLink to="/app" end className={({ isActive }) => (isActive || location.pathname.startsWith('/app/bot/') ? 'active' : '')}>Beskeder</NavLink>
-          <NavLink to="/app/botter">Hjemmesider</NavLink>
-          <NavLink to="/app/abonnement">Abonnement</NavLink>
-          <NavLink to="/app/konto">Konto</NavLink>
-          <button type="button" className="link" onClick={logout}>Log ud</button>
-        </nav>
-      </header>
-      {me.isTest && <p className="test-banner">Du er på testkontoen. De første samtaler er eksempler, og ingen betalinger er rigtige.</p>}
-      <main className="app-main">
-        <Outlet />
-      </main>
-    </div>
+    <SectionContext.Provider value={setSection}>
+      <div className="app">
+        <TopBar section={section} />
+        {location.pathname !== '/app/pakker' && <UsageBanner me={me} />}
+        <main className="app-main">
+          <Outlet />
+        </main>
+      </div>
+    </SectionContext.Provider>
+  );
+}
+
+/** Shown in the app when the answers are running out: the same moments as the mails. */
+function UsageBanner({ me }: { me: Me }) {
+  if (me.tier !== 'pakke' || me.answersFilled <= 0) return null;
+  const left = me.answersLeft;
+  if (left > Math.round(me.answersFilled * (1 - WARN_AT))) return null;
+  // With automatic top-up the pack is bought before the answers run out; only an empty tank needs saying.
+  if (me.autoRefill && left > 0) return null;
+  const text = left === 0
+    ? `Dine AI-svar er brugt, så chatten ${me.whenEmpty === 'skjul' ? 'er skjult på din side' : 'svarer med den gratis AI'}.`
+    : `Du har ${formatNumber(left)} AI-svar tilbage.`;
+  return (
+    <p className="usage-banner" role="status">
+      {text} <Link to="/app/pakker">Køb en pakke</Link>
+    </p>
   );
 }
 

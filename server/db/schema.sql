@@ -142,6 +142,46 @@ create table if not exists deposits (
 );
 create index if not exists deposits_user_idx on deposits(user_id, created_at desc);
 
+-- Prepaid answers, December 2026: the customer buys packs of AI answers that never expire.
+-- plan is now 'gratis' (never bought) or 'pakke' (has bought). Subscriptions and Forbrug are gone.
+alter table users add column if not exists answers_left integer not null default 0;
+-- answers_left right after the last top-up; the mails and automatic top-up count from it.
+alter table users add column if not exists answers_filled integer not null default 0;
+-- The pack bought automatically when REFILL_AT of the answers is used; null means by hand.
+alter table users add column if not exists auto_refill text;
+alter table users add column if not exists when_empty text not null default 'knapper';
+alter table users add column if not exists usage_mails boolean not null default true;
+alter table users add column if not exists stripe_payment_method text;
+alter table users add column if not exists refill_started_at timestamptz;
+-- Accounts that existed before the setup guide count as set up; new ones start the guide.
+alter table users add column if not exists setup_done boolean not null default true;
+alter table users alter column setup_done set default false;
+update users set plan = 'pakke' where plan in ('lille', 'mellem', 'stor', 'forbrug');
+-- Money left from Forbrug becomes answers at its old price of 5 øre each.
+update users set answers_left = answers_left + balance_ore / 5, answers_filled = answers_left + balance_ore / 5, balance_ore = 0
+ where balance_ore > 0;
+
+create table if not exists packs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  pack text not null,
+  answers integer not null,
+  amount_ore integer not null,
+  automatic boolean not null default false,
+  -- Null for test payments. Unique, so a payment Stripe reports twice is only counted once.
+  stripe_payment_intent text unique,
+  created_at timestamptz not null default now()
+);
+create index if not exists packs_user_idx on packs(user_id, created_at desc);
+
+-- Which usage mails were sent, so each is sent once. The key says which month, plan and purchase.
+create table if not exists usage_notices (
+  user_id uuid not null references users(id) on delete cascade,
+  key text not null,
+  sent_at timestamptz not null default now(),
+  primary key (user_id, key)
+);
+
 -- On Supabase, tables in "public" are reachable with the anon key unless RLS is on.
 -- The server connects as table owner and is not affected; everyone else gets nothing.
 alter table users enable row level security;
@@ -156,3 +196,5 @@ alter table messages enable row level security;
 alter table leads enable row level security;
 alter table usage enable row level security;
 alter table deposits enable row level security;
+alter table packs enable row level security;
+alter table usage_notices enable row level security;

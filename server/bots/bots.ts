@@ -1,6 +1,6 @@
 import { readLauncher } from '../../shared/launcher.ts';
 import { randomBytes } from 'node:crypto';
-import { DEMO_LIMITS, PLANS, type PlanId } from '../../shared/plans.ts';
+import { DEMO_LIMITS, LIMITS, type Tier, type WhenEmpty } from '../../shared/plans.ts';
 import type { Bot, ChatMode, PublicBot } from '../../shared/types.ts';
 import type { User } from '../auth/session.ts';
 import { config } from '../config.ts';
@@ -74,11 +74,15 @@ const WITH_PAGES = 'select b.*, (select count(*)::int from pages p where p.bot_i
 export async function createBot(db: Db, input: string, user: User | null): Promise<BotRow> {
   const url = parseSiteUrl(input);
   if (user) {
-    const limit = PLANS[user.plan].bots;
+    const limit = LIMITS[user.plan].bots;
     const [row] = await db.query<{ count: number }>('select count(*)::int as count from bots where user_id = $1', [user.id]);
     if (row!.count >= limit) {
-      const covered = limit === 1 ? 'én bot' : `${limit} botter`;
-      throw new UserError(`Dit abonnement dækker ${covered}. Skift abonnement for at lave flere.`, 402);
+      throw new UserError(
+        user.plan === 'gratis'
+          ? 'Den gratis version dækker én hjemmeside. Køb en pakke for at lave flere.'
+          : `Du kan have ${limit} hjemmesider. Skriv til os, hvis du har brug for flere.`,
+        402,
+      );
     }
   }
   const company = bareHost(url.hostname);
@@ -113,12 +117,12 @@ export async function ownedBot(db: Db, userId: string, botId: string): Promise<B
   return bot;
 }
 
-/** balance_ore is the owner's prepaid balance; it only matters on Forbrug. */
-export type BotWithPlan = BotRow & { plan: PlanId | null; balance_ore: number | null };
+/** The owner's tier and bought answers; null for demo bots, which have no owner. */
+export type BotWithPlan = BotRow & { plan: Tier | null; answers_left: number | null; when_empty: WhenEmpty | null };
 
 export async function botBySiteKey(db: Db, siteKey: string): Promise<BotWithPlan | null> {
   const [bot] = await db.query<BotWithPlan>(
-    `select b.*, u.plan, u.balance_ore from bots b left join users u on u.id = b.user_id
+    `select b.*, u.plan, u.answers_left, u.when_empty from bots b left join users u on u.id = b.user_id
      where b.site_key = $1 and (b.expires_at is null or b.expires_at > now())`,
     [siteKey],
   );

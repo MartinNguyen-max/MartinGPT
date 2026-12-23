@@ -45,67 +45,37 @@ describe('Claude', () => {
   });
 });
 
-describe('Stripe webhook', () => {
-  it('only changes the plan when the event is signed', async () => {
+describe('Stripe packs', () => {
+  it('adds a pack once, only from a signed event, and saves the card for automatic top-up', async () => {
     const db = await openPglite();
     const [user] = await db.query<{ id: string }>("insert into users (email, password_hash) values ('a@x.example', 'x') returning id");
     const billing = new StripeBilling(db, 'sk_test_stub');
-    const subscription = (status: string) => ({
-      id: 'sub_1', object: 'subscription', status, customer: 'cus_1', cancel_at_period_end: false, metadata: { userId: user!.id, plan: 'lille', interval: 'month' },
-      items: { data: [{ id: 'si_1', current_period_end: 1_800_000_000, price: { recurring: { interval: 'month' } } }] },
-    });
-    let current = subscription('active');
-    const resource = Object.getPrototypeOf(new Stripe('sk_test_stub').subscriptions) as { retrieve: unknown };
     const stripe = new Stripe('sk_test_stub');
-    const payload = JSON.stringify({ id: 'evt_1', object: 'event', type: 'customer.subscription.updated', data: { object: current } });
+    const intents = Object.getPrototypeOf(stripe.paymentIntents) as { retrieve: unknown; create: unknown };
+    vi.spyOn(intents as any, 'retrieve').mockImplementation((async () => ({ id: 'pi_1', payment_method: 'pm_1' })) as never);
+    const payload = JSON.stringify({
+      id: 'evt_1', object: 'event', type: 'checkout.session.completed',
+      data: { object: { id: 'cs_1', object: 'checkout.session', mode: 'payment', payment_status: 'paid', amount_total: 19_900, payment_intent: 'pi_1', customer: 'cus_1', metadata: { userId: user!.id, kind: 'pack', pack: 'mellem' } } },
+    });
     const header = await stripe.webhooks.generateTestHeaderStringAsync({ payload, secret: 'whsec_stub' });
-    const plan = async () => (await db.query<{ plan: string }>('select plan from users'))[0]!.plan;
+    const state = async () => (await db.query<Record<string, unknown>>('select plan, answers_left, stripe_customer_id, stripe_payment_method from users'))[0];
 
     await expect(billing.handleWebhook(payload, 't=1,v1=forkert')).rejects.toThrow('Invalid signature');
-    expect(await plan()).toBe('gratis');
-
-    const retrieve = vi.spyOn(resource as any, 'retrieve').mockImplementation((async () => current) as never);
+    expect(await state()).toMatchObject({ plan: 'gratis', answers_left: 0 });
     await billing.handleWebhook(payload, header);
-    expect(await plan()).toBe('lille');
-    current = subscription('canceled');
     await billing.handleWebhook(payload, header);
-    expect(await plan()).toBe('gratis');
-    expect(retrieve).toHaveBeenCalledTimes(2);
-  });
-});
+    expect(await state()).toEqual({ plan: 'pakke', answers_left: 5_000, stripe_customer_id: 'cus_1', stripe_payment_method: 'pm_1' });
 
-describe('Stripe Forbrug', () => {
-  it('counts a deposit once, even when Stripe sends it twice, and pays back from the newest payment', async () => {
-    const db = await openPglite();
-    const [user] = await db.query<{ id: string }>("insert into users (email, password_hash) values ('b@x.example', 'x') returning id");
-    const billing = new StripeBilling(db, 'sk_test_stub');
-    const stripe = new Stripe('sk_test_stub');
-    const paid = async (intent: string) => {
-      const payload = JSON.stringify({
-        id: `evt_${intent}`, object: 'event', type: 'checkout.session.completed',
-        data: { object: { id: `cs_${intent}`, object: 'checkout.session', mode: 'payment', payment_status: 'paid', amount_total: 10_000, payment_intent: intent, metadata: { userId: user!.id, kind: 'deposit' } } },
-      });
-      await billing.handleWebhook(payload, await stripe.webhooks.generateTestHeaderStringAsync({ payload, secret: 'whsec_stub' }));
-    };
-    const state = async () => (await db.query<{ plan: string; balance_ore: number }>('select plan, balance_ore from users'))[0]!;
-    await paid('pi_1');
-    await paid('pi_1');
-    expect(await state()).toEqual({ plan: 'forbrug', balance_ore: 10_000 });
-    await paid('pi_2');
-    await db.query('update users set balance_ore = 12_000');
-
-    const resource = Object.getPrototypeOf(new Stripe('sk_test_stub').refunds) as { create: unknown };
-    const create = vi.spyOn(resource as any, 'create').mockImplementation((async () => ({})) as never);
-    const user0 = { ...(await db.query<any>('select * from users'))[0], balance_ore: 12_000 };
-    expect(await billing.refund(user0)).toBe(12_000);
-    expect(create.mock.calls.map(([params]) => params)).toEqual([{ payment_intent: 'pi_2', amount: 10_000 }, { payment_intent: 'pi_1', amount: 2_000 }]);
-    expect(await state()).toEqual({ plan: 'gratis', balance_ore: 0 });
-
-    // If Stripe refuses, the money stays on the balance.
-    await db.query("update users set balance_ore = 500, plan = 'forbrug'");
-    create.mockImplementation((async () => { throw new Error('card closed'); }) as never);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    await expect(billing.refund(user0)).rejects.toThrow(/kunne ikke sendes tilbage/);
-    expect(await state()).toEqual({ plan: 'forbrug', balance_ore: 500 });
+    // Automatic top-up charges the saved card, and a refused card changes nothing.
+    const create = vi.spyOn(intents as any, 'create').mockImplementation((async () => ({ id: 'pi_2', status: 'succeeded', amount: 4_900 })) as never);
+    const payer = { id: user!.id, email: 'a@x.example', stripe_customer_id: 'cus_1', stripe_payment_method: 'pm_1' };
+    expect(await billing.refill(payer, 'lille')).toBe(true);
+    expect(create.mock.calls[0]![0]).toMatchObject({ amount: 4_900, customer: 'cus_1', payment_method: 'pm_1', off_session: true, confirm: true });
+    expect(await state()).toMatchObject({ answers_left: 6_000 });
+    create.mockImplementation((async () => { throw new Error('authentication_required'); }) as never);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await billing.refill(payer, 'lille')).toBe(false);
+    expect(await billing.refill({ ...payer, stripe_payment_method: null }, 'lille')).toBe(false);
+    expect(await state()).toMatchObject({ answers_left: 6_000 });
   });
 });

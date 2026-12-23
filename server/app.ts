@@ -10,6 +10,7 @@ import { UserError } from './lib/errors.ts';
 import { authRoutes } from './routes/auth.ts';
 import { billingRoutes } from './routes/billing.ts';
 import { botRoutes } from './routes/bots.ts';
+import { previewRoutes } from './routes/preview.ts';
 import { publicRoutes } from './routes/public.ts';
 import type { Services } from './services.ts';
 
@@ -45,6 +46,9 @@ export function createApp(services: Services): Hono {
     console.error(`${c.req.method} ${c.req.path} failed`, error);
     return c.json({ error: 'Noget gik galt hos os. Prøv igen om lidt.' }, 500);
   });
+
+  // Before the app's own headers: the customer's front page gets its own, stricter sandbox.
+  app.route('/api/side', previewRoutes(services));
 
   app.use(
     '*',

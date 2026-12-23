@@ -22,6 +22,8 @@ async function start(): Promise<void> {
     return console.warn(`MartinGPT: ${data?.error ?? response.status}`);
   }
   const bot = (await response.json()) as PublicBot;
+  // The owner chose to hide the chat while they have no AI answers left.
+  if (bot.hidden) return;
 
   const host = document.createElement('div');
   const root = createRoot(host, bot.color);

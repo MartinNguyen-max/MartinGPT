@@ -2,10 +2,11 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import { DEMO_LIMITS, PLANS } from '../../shared/plans.ts';
+import { DEMO_LIMITS, LIMITS } from '../../shared/plans.ts';
 import type { AppConfig, ChatEvent } from '../../shared/types.ts';
 import { botBySiteKey, createBot, isUuid, originAllowed, toBot, toPublicBot, type BotWithPlan } from '../bots/bots.ts';
-import { canAnswer, chat, openConversation, type ChatSource } from '../chat/chat.ts';
+import { chat, hasAnswers, openConversation, pickLlm, type ChatSource } from '../chat/chat.ts';
+import { afterAnswer } from '../billing/usage.ts';
 import { menuStep } from '../chat/menu.ts';
 import { config } from '../config.ts';
 import { UserError } from '../lib/errors.ts';
@@ -35,7 +36,7 @@ const demoBody = z.object({ url: z.string({ error: 'Skriv en webadresse.' }).tri
 
 /** Endpoints for visitors: the widget on customers' sites and the demo on the landing page. */
 export function publicRoutes(services: Services) {
-  const { db, indexer, llm, billing, mailer } = services;
+  const { db, indexer, llm, freeLlm, billing, mailer } = services;
   const app = new Hono();
   const visitorMinute = new RateLimiter(12, 60_000);
   const visitorDay = new RateLimiter(150, 24 * 3_600_000);
@@ -57,7 +58,7 @@ export function publicRoutes(services: Services) {
     !bot.user_id ? 'demo' : origin === new URL(config.publicUrl).origin ? 'test' : 'widget';
 
   app.get('/config', (c) =>
-    c.json({ testLogin: config.testLogin, payments: billing.mode, mail: mailer.enabled, engine: llm?.name ?? 'extract' } satisfies AppConfig),
+    c.json({ testLogin: config.testLogin, payments: billing.mode, mail: mailer.enabled, engine: llm?.name ?? 'extract', freeEngine: freeLlm ? 'local' : 'extract' } satisfies AppConfig),
   );
 
   app.get('/widget/:siteKey', async (c) => {
@@ -65,9 +66,12 @@ export function publicRoutes(services: Services) {
     const origin = c.req.header('origin');
     const bot = await load(c.req.param('siteKey'), origin, origin !== undefined);
     if (!bot.last_indexed_at) throw new UserError('Botten er ikke klar endnu.', 409);
-    // Demo bots show both, so the landing page can compare them. With no AI answers left, the buttons show from the start.
-    const mode = llm && (!bot.plan || PLANS[bot.plan].chat === 'ai') && (await canAnswer(db, bot)) ? 'ai' : 'menu';
-    return c.json(toPublicBot(bot, !bot.plan || PLANS[bot.plan].branding, mode));
+    // Visitors write their questions whenever a model can answer them; buttons only when none can.
+    const mode = pickLlm(bot, llm, freeLlm) ? 'ai' : 'menu';
+    const branding = !bot.plan || LIMITS[bot.plan].branding;
+    // An owner who has paid may hide the chat when the answers run out. Their own previews still show it.
+    const hidden = !hasAnswers(bot) && bot.plan === 'pakke' && bot.when_empty === 'skjul' && sourceOf(bot, origin) === 'widget';
+    return c.json({ ...toPublicBot(bot, branding, mode), ...(hidden && { hidden }) });
   });
 
   app.post('/chat', async (c) => {
@@ -84,7 +88,9 @@ export function publicRoutes(services: Services) {
       stream.onAbort(() => abort.abort());
       const send = (event: ChatEvent) => stream.writeSSE({ data: JSON.stringify(event) });
       try {
-        for await (const event of chat({ ...body, db, llm, bot, source, signal: abort.signal })) await send(event);
+        const onPaidAnswer = (userId: string) =>
+        void afterAnswer(services, userId).catch((error: unknown) => console.error('Usage check failed', error));
+      for await (const event of chat({ ...body, db, llm, freeLlm, bot, source, signal: abort.signal, onPaidAnswer })) await send(event);
       } catch (error) {
         if (abort.signal.aborted) return;
         if (!(error instanceof UserError)) console.error('Chat failed', error);

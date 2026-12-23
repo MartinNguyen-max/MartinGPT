@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { usePageTitle } from '../components/Layout.tsx';
 import { ConfirmButton, ErrorText } from '../components/ui.tsx';
 import { api, useAction } from '../lib/api.ts';
@@ -21,6 +21,10 @@ export function Account() {
       <h1>Konto</h1>
       <p>
         Du er logget ind som <strong>{me?.email}</strong>.
+      </p>
+      <p>
+        <Link to="/app/kom-i-gang?trin=1">Gå gennem opsætningen igen</Link>. Mails om dit forbrug styrer du under{' '}
+        <Link to="/app/pakker">Pakker</Link>.
       </p>
       <section className="danger-zone">
         <h2>Slet konto</h2>

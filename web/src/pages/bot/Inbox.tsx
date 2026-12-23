@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import type { ChatMessage, ConversationDetail, ConversationSummary, Lead } from '../../../../shared/types.ts';
 import { ConfirmButton, ErrorText, Loading } from '../../components/ui.tsx';
 import { api, useAction, useApi } from '../../lib/api.ts';
+import { plural } from '../../lib/format.ts';
 import { guest, guestNames } from '../../lib/guest.ts';
 import { useSession } from '../../lib/session.tsx';
 import { useBot } from '../BotPage.tsx';
@@ -95,17 +96,23 @@ function Reply({ botId, lead, onSent }: { botId: string; lead: Lead; onSent: () 
     });
   return (
     <form className="reply" onSubmit={send}>
-      <label htmlFor={`reply-${lead.id}`}>
-        {lead.handled ? `Skriv igen til ${lead.email}` : `Kunden venter på svar på ${lead.email}`}
-      </label>
-      <textarea id={`reply-${lead.id}`} value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={4000} required placeholder="Skriv dit svar" />
-      <div className="actions">
-        <button className="button small" disabled={busy || !text.trim()}>Send svar</button>
-        {!lead.handled && <button type="button" className="button small quiet" disabled={busy} onClick={() => void close()}>Klaret uden svar</button>}
-        {sent && <span className="muted" role="status">{sent}</span>}
+      <div className="reply-head">
+        <label htmlFor={`reply-${lead.id}`}>
+          {lead.handled ? `Skriv igen til ${lead.email}` : `Kunden venter på svar på ${lead.email}`}
+        </label>
+        {!lead.handled && <button type="button" className="link" disabled={busy} onClick={() => void close()}>Klaret uden svar</button>}
       </div>
-      {config && !config.mail && !sent && <p className="muted">Mail er ikke sat op på serveren endnu, så svar bliver kun gemt her.</p>}
-      {!bot.notifyEmail && <p className="muted">Skriv din mail under <Link to="udseende">Udseende → Mere</Link>, så kunden kan svare dig tilbage.</p>}
+      <div className="reply-row">
+        <textarea id={`reply-${lead.id}`} value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={4000} required placeholder="Skriv dit svar" />
+        <button className="button small" disabled={busy || !text.trim()}>Send</button>
+      </div>
+      {sent && <p className="muted" role="status">{sent}</p>}
+      {/* At most one hint, so the conversation keeps the room. */}
+      {sent ? null : config && !config.mail ? (
+        <p className="muted">Mail er ikke sat op på serveren endnu, så svar bliver kun gemt her.</p>
+      ) : !bot.notifyEmail ? (
+        <p className="muted">Skriv din mail under <Link to="udseende">Udseende</Link>, så kunden kan svare dig.</p>
+      ) : null}
       <ErrorText>{error}</ErrorText>
     </form>
   );
@@ -140,6 +147,7 @@ function Thread({ botId, id, name, summary, onBack, onChanged }: {
           <p className="muted">
             {emails.length ? `${emails.join(', ')} · ` : ''}
             {fullDay.format(new Date(conversation.createdAt))}
+            {` · ${plural(conversation.messages.length, 'besked', 'beskeder')}`}
             {conversation.source === 'demo' && ' · prøvebot'}
           </p>
         </div>
@@ -179,6 +187,11 @@ function matches(c: ConversationSummary, filter: Filter): boolean {
 
 export function Inbox() {
   const { bot } = useBot();
+  // The inbox fills the window, so only the messages scroll, not the page around them.
+  useEffect(() => {
+    document.documentElement.classList.add('fill-screen');
+    return () => document.documentElement.classList.remove('fill-screen');
+  }, []);
   const [params, setParams] = useSearchParams();
   const { data, error, reload } = useApi<{ conversations: ConversationSummary[] }>(`/bots/${bot.id}/conversations`, 15_000);
   const [filter, setFilter] = useState<Filter>('all');
@@ -201,8 +214,8 @@ export function Inbox() {
   const shown = sorted.filter((c) =>
     matches(c, filter) &&
     (!needle || [c.firstQuestion, c.preview, c.leadEmail, names.get(c.id)].some((t) => t?.toLowerCase().includes(needle))));
-  const wide = typeof matchMedia === 'function' && matchMedia('(min-width: 860px)').matches;
-  const active = params.get('samtale') ?? (wide ? shown[0]?.id : undefined);
+  // Nothing is opened until the owner picks a conversation.
+  const active = params.get('samtale') ?? undefined;
   const open = (id?: string) => setParams(id ? { samtale: id } : {}, { replace: !id });
 
   return (
@@ -229,7 +242,7 @@ export function Inbox() {
                   <button type="button" aria-current={active === c.id} onClick={() => open(c.id)}>
                     <Avatar id={c.id} source={c.source} />
                     <span className="who">
-                      <strong>{who.name}</strong>
+                      <span className="name"><strong>{who.name}</strong> <span className="count">{plural(c.messageCount, 'besked', 'beskeder')}</span></span>
                       <span className="preview">{c.preview}</span>
                     </span>
                     <span className="meta">
@@ -250,7 +263,7 @@ export function Inbox() {
               onBack={() => open()} onChanged={reload}
             />
           ) : (
-            <p className="muted pick">Vælg en samtale.</p>
+            <p className="muted pick">Tryk på en samtale for at læse den.</p>
           )}
         </div>
       </div>

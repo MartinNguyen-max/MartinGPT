@@ -8,7 +8,8 @@ import { AppLayout, NarrowPage, ScrollToPlace, usePageTitle } from './components
 import { SessionProvider } from './lib/session.tsx';
 import { Account } from './pages/Account.tsx';
 import { ForgotPassword, Login, ResetPassword, Signup } from './pages/Auth.tsx';
-import { Billing, TestCheckout } from './pages/Billing.tsx';
+import { Packs, TestCheckout } from './pages/Billing.tsx';
+import { Setup } from './pages/Setup.tsx';
 import { BotPage } from './pages/BotPage.tsx';
 import { AppHome, Bots } from './pages/Bots.tsx';
 import { HowItWorks } from './pages/HowItWorks.tsx';
@@ -54,7 +55,9 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/app" element={<AppLayout />}>
             <Route index element={<AppHome />} />
             <Route path="botter" element={<Bots />} />
-            <Route path="abonnement" element={<Billing />} />
+            <Route path="pakker" element={<Packs />} />
+            <Route path="abonnement" element={<Navigate to="/app/pakker" replace />} />
+            <Route path="kom-i-gang" element={<Setup />} />
             <Route path="konto" element={<Account />} />
             <Route path="bot/:id" element={<BotPage />}>
               <Route index element={<Inbox />} />

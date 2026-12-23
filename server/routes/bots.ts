@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { PLANS } from '../../shared/plans.ts';
+import { LIMITS } from '../../shared/plans.ts';
 import type { BotPage, ChatMessage, ConversationDetail, ConversationSummary, Faq, Lead, Stats } from '../../shared/types.ts';
 import { requireUser, type AuthEnv } from '../auth/session.ts';
 import { createBot, isUuid, listBots, ownedBot, toBot } from '../bots/bots.ts';
@@ -42,7 +42,7 @@ export function botRoutes({ db, indexer, mailer }: Services) {
   app.post('/', async (c) => {
     const { url } = await readBody(c, createBody);
     const bot = await createBot(db, url, c.var.user);
-    await indexer.enqueue(bot.id, PLANS[c.var.user.plan].pages);
+    await indexer.enqueue(bot.id, LIMITS[c.var.user.plan].pages);
     return c.json({ bot: toBot(bot) }, 201);
   });
 
@@ -67,7 +67,7 @@ export function botRoutes({ db, indexer, mailer }: Services) {
 
   app.post('/:id/reindex', async (c) => {
     const bot = await ownedBot(db, c.var.user.id, c.req.param('id'));
-    await indexer.enqueue(bot.id, PLANS[c.var.user.plan].pages);
+    await indexer.enqueue(bot.id, LIMITS[c.var.user.plan].pages);
     return c.json({ bot: toBot(await ownedBot(db, c.var.user.id, bot.id)) });
   });
 

@@ -6,7 +6,7 @@ import { createSafeFetch, type SafeFetch } from './crawl/safe-fetch.ts';
 import { openDb } from './db/client.ts';
 import { startMaintenance } from './maintenance.ts';
 import { embedQuery } from './rag/embed.ts';
-import { createLlm } from './rag/llm/index.ts';
+import { createFreeLlm, createLlm } from './rag/llm/index.ts';
 import { LocalLlm } from './rag/llm/local.ts';
 import { ensureExample } from './seed.ts';
 import { createServices } from './services.ts';
@@ -31,18 +31,19 @@ const fetchPage: SafeFetch = async (url, options) => {
 
 const db = await openDb();
 const llm = createLlm();
-const services = createServices(db, llm, fetchPage);
+const freeLlm = createFreeLlm(llm);
+const services = createServices(db, llm, fetchPage, freeLlm);
 app = createApp(services);
 
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
   console.info(`MartinGPT kører på ${config.publicUrl}`);
-  console.info(`AI: ${llm?.name ?? 'ingen model, citerer siden'} | Betaling: ${services.billing.mode} | Testlogin: ${config.testLogin ? 'til' : 'fra'}`);
+  console.info(`AI: ${llm?.name ?? 'ingen model, citerer siden'} | Gratis: ${freeLlm?.name ?? 'knapper'} | Betaling: ${services.billing.mode} | Testlogin: ${config.testLogin ? 'til' : 'fra'}`);
 });
 
 await startMaintenance(services);
 await ensureExample(services);
 embedQuery('start').catch((error: unknown) => console.error('Could not load the embedding model', error));
-if (llm instanceof LocalLlm) llm.warmUp().catch((error: unknown) => console.error('Could not load the local model', error));
+if (freeLlm instanceof LocalLlm) freeLlm.warmUp().catch((error: unknown) => console.error('Could not load the local model', error));
 
 const stop = () => {
   server.close();

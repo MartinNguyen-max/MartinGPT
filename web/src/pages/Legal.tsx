@@ -46,7 +46,7 @@ export const Privacy = () => (
     <AiProvider />
     <h2>Når du har en konto</h2>
     <p>
-      Vi gemmer din e-mail, en hashet udgave af din adgangskode, dine botter og dit abonnement. Vi bruger én cookie, der
+      Vi gemmer din e-mail, en hashet udgave af din adgangskode, dine botter og dine køb. Vi bruger én cookie, der
       holder dig logget ind. Du kan slette kontoen og alt indhold under Konto.
     </p>
     <h2>Når du prøver botten på forsiden</h2>
@@ -63,7 +63,7 @@ export const Terms = () => (
   <LegalPage title="Vilkår">
     <p>MartinGPT drives som hobbyprojekt fra Aarhus. CVR: ikke registreret endnu.</p>
     <h2>Det får du</h2>
-    <p>En chatbot, der svarer ud fra din hjemmeside og dine egne svar, inden for grænserne i dit abonnement.</p>
+    <p>En chatbot, der svarer ud fra din hjemmeside og dine egne svar, og AI-svar efter de pakker, du har købt.</p>
     <h2>Dit ansvar</h2>
     <p>
       Brug kun MartinGPT på hjemmesider, du selv har ansvar for. Hold øje med bottens svar, og ret dem, der er forkerte.
@@ -71,8 +71,9 @@ export const Terms = () => (
     </p>
     <h2>Betaling og opsigelse</h2>
     <p>
-      Du betaler forud for en måned eller et år. Du kan opsige når som helst, og abonnementet løber til udgangen af den
-      periode, du har betalt for.
+      Du køber AI-svar i pakker og betaler forud. Der er intet abonnement og ingen binding. Svarene udløber ikke, men
+      penge for købte svar betales ikke tilbage. Slår du automatisk optankning til, trækker vi prisen for den valgte pakke
+      på dit kort, når 90 % af svarene er brugt. Du kan slå det fra når som helst.
     </p>
     <h2>Drift</h2>
     <p>Vi gør os umage, men lover ikke, at tjenesten altid er oppe.</p>

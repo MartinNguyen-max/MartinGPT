@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { PLANS } from '../shared/plans.ts';
+import { LIMITS } from '../shared/plans.ts';
 import type { AnswerKind } from '../shared/types.ts';
 import { hashPassword } from './auth/password.ts';
 import { config } from './config.ts';
@@ -11,8 +11,8 @@ const TEST_EMAIL = 'test@martingpt.example';
 /** The example shop and its bot. The account gets a random password: only the test login opens it. */
 export async function ensureExample({ db, indexer }: Services): Promise<string> {
   const [user] = await db.query<{ id: string }>(
-    `insert into users (email, password_hash, is_test, plan, billing_interval, period_end)
-     values ($1, $2, true, 'stor', 'year', now() + interval '1 year')
+    `insert into users (email, password_hash, is_test, plan, setup_done)
+     values ($1, $2, true, 'pakke', true)
      on conflict (email) do update set is_test = true returning id`,
     [TEST_EMAIL, await hashPassword(randomBytes(24).toString('hex'))],
   );
@@ -22,7 +22,12 @@ export async function ensureExample({ db, indexer }: Services): Promise<string> 
      on conflict (site_key) do nothing returning id`,
     [user!.id, EXAMPLE_SITE_KEY, `${config.publicUrl}/eksempel/`, new URL(config.publicUrl).host],
   );
-  if (bot) await indexer.enqueue(bot.id, PLANS.stor.pages);
+  if (bot) await indexer.enqueue(bot.id, LIMITS.pakke.pages);
+  // The example on the landing page shows the AI, so the test account never runs dry.
+  await db.query(
+    `update users set plan = 'pakke', answers_left = 5000, answers_filled = 5000 where id = $1 and answers_left < 1000`,
+    [user!.id],
+  );
   // The test account's address changed with the product name; the example bot follows it.
   await db.query('update bots set user_id = $1 where site_key = $2 and user_id is distinct from $1', [user!.id, EXAMPLE_SITE_KEY]);
   return user!.id;
