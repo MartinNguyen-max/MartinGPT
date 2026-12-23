@@ -224,7 +224,8 @@ create table if not exists ai_days (
   cloudflare_used_up boolean not null default false
 );
 
--- On Supabase, tables in "public" are reachable with the anon key unless RLS is on.
+-- Hosts such as Neon and Supabase can offer a public API to the tables. With RLS on, it reads nothing.
+-- The server owns the tables and is not affected.
 -- The server connects as table owner and is not affected; everyone else gets nothing.
 alter table schema_versions enable row level security;
 alter table ai_days enable row level security;

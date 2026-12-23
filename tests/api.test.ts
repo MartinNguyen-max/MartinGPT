@@ -146,6 +146,14 @@ describe('bots', () => {
     // Leaving the launcher out keeps it.
     expect((await anna.call<{ bot: Bot }>(`/bots/${bot.id}`, 'PATCH', settings)).data.bot.launcher).toEqual(launcher);
     const widget = await app.request(`/api/widget/${bot.siteKey}`, { headers: { origin: 'https://salon.example' } });
+    // The CDN answers for page views on the customer's site, so they don't keep the database awake.
+    expect(widget.headers.get('vercel-cdn-cache-control')).toBe('max-age=3600');
+    expect(widget.headers.get('vercel-cache-tag')).toMatch(/^ejer-[0-9a-f-]{36}$/);
+    expect(widget.headers.get('vary')).toBe('Origin');
+    // The owner's own preview and refused sites are never stored.
+    expect((await app.request(`/api/widget/${bot.siteKey}`)).headers.get('vercel-cdn-cache-control')).toBeNull();
+    const refused = await app.request(`/api/widget/${bot.siteKey}`, { headers: { origin: 'https://andre.example' } });
+    expect([refused.status, refused.headers.get('vercel-cdn-cache-control')]).toEqual([403, null]);
     expect(((await widget.json()) as { launcher: unknown }).launcher).toEqual(launcher);
   });
   it('holds the free version to one site', async () => {

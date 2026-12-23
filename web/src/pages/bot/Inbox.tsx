@@ -121,7 +121,7 @@ function Reply({ botId, lead, onSent }: { botId: string; lead: Lead; onSent: () 
 function Thread({ botId, id, name, summary, onBack, onChanged }: {
   botId: string; id: string; name: string | undefined; summary: ConversationSummary | undefined; onBack: () => void; onChanged: () => Promise<void>;
 }) {
-  const { data, error, reload } = useApi<{ conversation: ConversationDetail }>(`/bots/${botId}/conversations/${id}`, 15_000);
+  const { data, error, reload } = useApi<{ conversation: ConversationDetail }>(`/bots/${botId}/conversations/${id}`, 30_000);
   const remove = useAction();
   const article = useRef<HTMLElement>(null);
   const loaded = Boolean(data);
@@ -193,7 +193,7 @@ export function Inbox() {
     return () => document.documentElement.classList.remove('fill-screen');
   }, []);
   const [params, setParams] = useSearchParams();
-  const { data, error, reload } = useApi<{ conversations: ConversationSummary[] }>(`/bots/${bot.id}/conversations`, 15_000);
+  const { data, error, reload } = useApi<{ conversations: ConversationSummary[] }>(`/bots/${bot.id}/conversations`, 30_000);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   if (!data) return error ? <ErrorText>{error}</ErrorText> : <Loading />;

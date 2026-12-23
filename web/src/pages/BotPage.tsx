@@ -6,7 +6,7 @@ import type { Bot } from '../../../shared/types.ts';
 import { CrawlProgress } from '../components/CrawlProgress.tsx';
 import { usePageTitle, useTopBarSection } from '../components/Layout.tsx';
 import { ErrorText, Loading } from '../components/ui.tsx';
-import { api, useAction, useApi } from '../lib/api.ts';
+import { api, isReading, useAction, useApi } from '../lib/api.ts';
 
 interface BotContext {
   bot: Bot;
@@ -17,7 +17,7 @@ export const useBot = () => useOutletContext<BotContext>();
 
 export function BotPage() {
   const { id } = useParams();
-  const { data, error, reload } = useApi<{ bot: Bot }>(`/bots/${id}`, 2000);
+  const { data, error, reload } = useApi<{ bot: Bot }>(`/bots/${id}`, ({ bot }) => isReading(bot) && 2000);
   const retry = useAction();
   usePageTitle(data?.bot.company);
   const company = data?.bot.company;
@@ -39,7 +39,7 @@ export function BotPage() {
   if (!data) return error ? <ErrorText>{error}</ErrorText> : <Loading />;
 
   const { bot } = data;
-  const reading = bot.status === 'pending' || bot.status === 'crawling';
+  const reading = isReading(bot);
   const reindex = () => retry.run(async () => {
     await api(`/bots/${bot.id}/reindex`, 'POST');
     await reload();

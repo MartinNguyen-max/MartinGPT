@@ -1,6 +1,6 @@
 # Sæt MartinGPT live på Vercel
 
-Målet er https://martingpt.mmaxlab.com med Vercel, Supabase og Cloudflare på deres gratis planer. Regn med en time første gang.
+Målet er https://martingpt.mmaxlab.com med Vercel, Neon og Cloudflare på deres gratis planer. Regn med en time første gang.
 
 **Læs først:** Vercels gratis plan (Hobby) må kun bruges til "personal or non-commercial use" ([vilkår](https://vercel.com/legal/terms)). En lukket test uden salg er i orden. Før du sælger pakker, skal projektet over på Vercel Pro.
 
@@ -8,20 +8,25 @@ Målet er https://martingpt.mmaxlab.com med Vercel, Supabase og Cloudflare på d
 
 - **Én almindelig Vercel Function** i Frankfurt kører hele serveren. Filer som `widget.js` ligger på Vercels CDN.
 - **Hvorfor ikke en container?** Den er stadig beta hos Vercel og har de samme grænser: 2 GB hukommelse, 300 sekunder og 4 CPU-timer om måneden. Den giver kun mening, hvis Chrome og modelfiler skal med, og det skal de ikke.
-- **Supabase** gemmer alt, også køen af sider, der skal læses, og grænserne mod misbrug.
+- **Neon** (Postgres) gemmer alt, også køen af sider, der skal læses, og grænserne mod misbrug.
 - **Cloudflare Workers AI** svarer i den gratis version og laver søgningen (`bge-m3`).
 
 `npm run build:vercel` samler det hele i `.vercel/output`. Vercel kører den selv.
 
-## 1. Supabase
+## 1. Neon
 
-1. Opret et projekt på supabase.com. Vælg regionen **Central EU (Frankfurt)**.
-2. Lav en adgangskode til databasen med kun bogstaver og tal. Andre tegn skal omskrives i adressen, og det går let galt.
-3. Tryk **Connect**, vælg **Transaction pooler**, og kopiér adressen. Den har port `6543`. Sæt adgangskoden ind. Det er `DATABASE_URL`.
+1. Opret et projekt på neon.com. Vælg **AWS** og regionen **Europe (Frankfurt)**. Lad Neon Auth være slået fra.
+2. Tryk **Connect**, og slå **Connection pooling** til. Kopiér hele adressen med adgangskode. Det er `DATABASE_URL`.
+3. Tjek, at værten indeholder `-pooler`, fx `ep-navn-123456-pooler.eu-central-1.aws.neon.tech`. Lad `?sslmode=require&channel_binding=require` blive stående.
 
-Tabellerne oprettes af sig selv ved første besøg. Alle tabeller har Row Level Security slået til, så Supabases offentlige nøgle ikke giver adgang.
+Tabellerne og udvidelsen pgvector oprettes af sig selv ved første besøg.
 
-Supabase sætter gratis projekter på pause, hvis de næsten ikke bruges i 7 dage. Det daglige job hjælper, men hold øje med mails fra dem.
+**Databasen sover, når ingen bruger den.** Den gratis plan giver 100 CU-timer om måneden, cirka 400 timer på den mindste størrelse. Neon lukker databasen ned efter 5 minutter uden brug og vækker den på under et sekund. Er timerne eller de 5 GB trafik brugt, stopper databasen til næste måned. Derfor:
+
+- Sæt **maximum compute** til 0,25 CU under **Branches, Computes, Edit**. En større rækker kortere.
+- Jobbet i `vercel.json` kører én gang i døgnet. Sæt ikke et overvågningsprogram til at kalde `/api/cron/maintenance` eller `/api/widget/` hele tiden. Overvåg forsiden i stedet. Den rører ikke databasen.
+- Vercels CDN husker widgetens opsætning i op til en time, så besøg på kundernes sider ikke vækker databasen. Ændringer i oversigten slår igennem med det samme.
+- Oversigten henter kun nyt, mens nogen ser på den.
 
 ## 2. Cloudflare
 
@@ -99,12 +104,12 @@ Emails bekræftes ikke endnu, så lad ikke siden stå åben, før det er bygget.
 
 | Det sker | Grunden er tit |
 |---|---|
-| "Noget gik galt hos os" overalt | `DATABASE_URL` er forkert, eller Supabase er på pause. Se Logs |
+| "Noget gik galt hos os" overalt | `DATABASE_URL` er forkert, eller månedens timer hos Neon er brugt. Se Logs |
 | Chatten viser kun knapper | Dagens loft eller kvote er brugt, eller Cloudflare-værdierne er forkerte |
 | "Botten er ikke sat op til dette domæne" på forsiden | `PUBLIC_URL` passer ikke med adressen |
 | Cron svarer 401 | `CRON_SECRET` mangler, eller der er ikke lavet en ny deploy, siden den blev ændret |
 
-Se dagens forbrug i Supabase under **SQL Editor**:
+Se dagens forbrug i Neon under **SQL Editor**:
 
 ```sql
 select day, calls, cost_micros / 1000000.0 as dollars, cloudflare_used_up from ai_days order by day desc limit 7;

@@ -4,6 +4,7 @@ import { crawlSite, type CrawledSite } from '../crawl/crawler.ts';
 import type { SafeFetch } from '../crawl/safe-fetch.ts';
 import type { Db } from '../db/client.ts';
 import { background } from '../lib/background.ts';
+import { refreshWidgets } from '../lib/edge-cache.ts';
 import { UserError } from '../lib/errors.ts';
 import { chunkPage, factsChunk, type Chunk } from '../rag/chunk.ts';
 import { toVector, type Embedder } from '../rag/embed.ts';
@@ -108,8 +109,8 @@ export class Indexer {
 
   /** Without a token (in the eval) there is no queue, and nobody to hand over to. */
   async run(botId: string, maxPages: number, token?: string): Promise<void> {
-    const [bot] = await this.#db.query<{ url: string; company: string; last_indexed_at: string | null }>(
-      `update bots set status = 'crawling' where id = $1 returning url, company, last_indexed_at`,
+    const [bot] = await this.#db.query<{ url: string; company: string; last_indexed_at: string | null; user_id: string | null }>(
+      `update bots set status = 'crawling' where id = $1 returning url, company, last_indexed_at, user_id`,
       [botId],
     );
     if (!bot) return;
@@ -141,6 +142,7 @@ export class Indexer {
       await saving;
       await this.#refreshFaqs(botId);
       await this.#save(botId, site, company, unique, vectors, firstTime, token);
+      refreshWidgets(bot.user_id);
     } catch (error) {
       await saving;
       if (!(error instanceof UserError)) console.error(`Crawling ${bot.url} failed`, error);

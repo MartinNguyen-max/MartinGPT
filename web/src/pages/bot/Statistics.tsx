@@ -29,7 +29,7 @@ function DayChart({ days }: { days: Stats['perDay'] }) {
 /** The four numbers that matter, with the rest one click away. */
 export function Statistics() {
   const { bot } = useBot();
-  const { data, error } = useApi<{ stats: Stats }>(`/bots/${bot.id}/stats`, 30_000);
+  const { data, error } = useApi<{ stats: Stats }>(`/bots/${bot.id}/stats`);
   if (!data) return error ? <ErrorText>{error}</ErrorText> : <Loading />;
   if (!data.stats.conversations) return <p className="muted">Der er ingen samtaler endnu.</p>;
   const { stats } = data;

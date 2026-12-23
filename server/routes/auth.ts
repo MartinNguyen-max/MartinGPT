@@ -10,6 +10,7 @@ import { aiAnswersUsed } from '../chat/chat.ts';
 import { config } from '../config.ts';
 import type { Services } from '../services.ts';
 import { background } from '../lib/background.ts';
+import { refreshWidgets } from '../lib/edge-cache.ts';
 import { UserError } from '../lib/errors.ts';
 import { RateLimiter } from '../lib/rate-limit.ts';
 import { clientIp, emailField, readBody } from '../lib/request.ts';
@@ -141,6 +142,7 @@ export function authRoutes(services: Services) {
        where id = $1`,
       [user.id, s.usageMails ?? null, s.whenEmpty ?? null, s.autoRefill !== undefined, s.autoRefill ?? null, s.setupDone ?? null],
     );
+    refreshWidgets(user.id);
     return c.json({ me: await toMe(services, (await currentUser(c, db))!) });
   });
 
@@ -148,6 +150,7 @@ export function authRoutes(services: Services) {
     const user = await currentUser(c, db);
     if (!user) throw new UserError('Du skal logge ind først.', 401);
     await db.query('delete from users where id = $1', [user.id]);
+    refreshWidgets(user.id);
     await endSession(c, db);
     return c.json({ ok: true });
   });

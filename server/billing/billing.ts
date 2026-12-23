@@ -3,6 +3,7 @@ import { PACKS, type PackId } from '../../shared/plans.ts';
 import type { User } from '../auth/session.ts';
 import { config } from '../config.ts';
 import type { Db } from '../db/client.ts';
+import { refreshWidgets } from '../lib/edge-cache.ts';
 import { UserError } from '../lib/errors.ts';
 
 /** Where the customer lands after paying: the pack page or the setup guide. */
@@ -34,6 +35,7 @@ export async function addPack(db: Db, userId: string, pack: PackId, amountOre: n
      from p where users.id = p.user_id`,
     [userId, pack, PACKS[pack].answers, amountOre, paymentIntent, automatic],
   );
+  refreshWidgets(userId);
 }
 
 const productName = (pack: PackId) => `MartinGPT ${PACKS[pack].name}, ${new Intl.NumberFormat('da-DK').format(PACKS[pack].answers)} AI-svar`;

@@ -1,6 +1,7 @@
 import { PACK_LIST, PACKS, REFILL_AT, WARN_AT, type PackId, type Tier, type WhenEmpty } from '../../shared/plans.ts';
 import { config } from '../config.ts';
 import type { Db } from '../db/client.ts';
+import { refreshWidgets } from '../lib/edge-cache.ts';
 import type { Mailer } from '../lib/mail.ts';
 import type { Billing } from './billing.ts';
 
@@ -151,6 +152,8 @@ export async function afterAnswer({ db, mailer, billing }: { db: Db; mailer: Mai
   const owner = await loadOwner(db, userId);
   if (!owner) return;
   if (await refillIfDue(db, mailer, billing, owner)) return;
+  // The chat may now be hidden, or answer with another model.
+  if (owner.answers_left === 0) refreshWidgets(userId);
   const notice = dueNotice(owner);
   if (notice) await sendOnce(db, mailer, owner, notice);
 }

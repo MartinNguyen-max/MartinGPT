@@ -24,7 +24,7 @@ Under udvikling: `npm run dev` og åbn http://localhost:5173.
 
 ## Sæt den live
 
-Se `docs/deployment.md`: Vercel, Supabase og Cloudflare trin for trin.
+Se `docs/deployment.md`: Vercel, Neon og Cloudflare trin for trin.
 
 ## Det skal du selv sætte op
 
@@ -37,12 +37,12 @@ Kopiér `.env.example` til `.env`. Intet af det er nødvendigt for at prøve sid
 | Loft over AI | `AI_DAILY_CALLS` og `AI_DAILY_USD` | 2.000 kald og 0,50 dollar i døgnet for alle tilsammen |
 | Nye konti | `SIGNUPS_OPEN=true` | Lukket i drift |
 | Natligt job | `CRON_SECRET`, og kald `/api/cron/maintenance` én gang i døgnet. Vercel gør det selv | Kører kun, når serveren starter |
-| Supabase (database) | `DATABASE_URL` fra Connect, Transaction pooler. Tabellerne oprettes af sig selv | Databasen ligger i `data/` |
+| Neon (database) | `DATABASE_URL` fra Connect med Connection pooling slået til. Tabellerne oprettes af sig selv | Databasen ligger i `data/` |
 | Stripe (betaling) | `STRIPE_SECRET_KEY`. Webhook til `/api/billing/webhook` med `checkout.session.completed` (køb af pakker) og `payment_intent.succeeded` (automatisk optankning, som banken godkendte bagefter), og `STRIPE_WEBHOOK_SECRET` | Testbetaling uden penge |
 | Mail | `SMTP_URL` og `MAIL_FROM` | Mails skrives i serverens log |
 | Drift | `NODE_ENV=production`, `PUBLIC_URL=https://…`, `TRUST_PROXY=true` bag en proxy | Testlogin og testbetaling er slået til |
 
-Login er bygget ind i selve appen, så du skal ikke sætte Supabase Auth op.
+Login er bygget ind i selve appen, så du skal ikke sætte Neon Auth op.
 
 Før du tager imod betaling: få CVR, udfyld oplysningerne, og få gennemgået teksterne i `web/src/pages/Legal.tsx`. Claude-API'et kan ikke låses til EU, så det skal stå i databehandleraftalen.
 
@@ -88,7 +88,7 @@ Nogle webhoteller (fx Simply.com med fejl 455) afviser automatiske besøg. Botte
 
 ## Ikke prøvet mod den rigtige tjeneste
 
-Claude, Cloudflare og Stripe er kun testet mod efterligninger, Vercel-pakken er kun kørt lokalt, og Supabase kun mod en lokal Postgres, fordi der ikke var nøgler. Mail er ikke prøvet med en rigtig mailserver. Lav et køb i Stripes testtilstand, før du åbner for betaling.
+Claude, Cloudflare og Stripe er kun testet mod efterligninger, Vercel-pakken er kun kørt lokalt, og databasen er kun prøvet mod en lokal Postgres, ikke en rigtig Neon-database, fordi der ikke var nøgler. Mail er ikke prøvet med en rigtig mailserver. Lav et køb i Stripes testtilstand, før du åbner for betaling.
 
 ## Det mangler
 

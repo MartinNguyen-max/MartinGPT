@@ -10,6 +10,7 @@ import { afterAnswer } from '../billing/usage.ts';
 import { menuStep } from '../chat/menu.ts';
 import { config } from '../config.ts';
 import { background } from '../lib/background.ts';
+import { cacheWidget } from '../lib/edge-cache.ts';
 import { UserError } from '../lib/errors.ts';
 import { RateLimiter } from '../lib/rate-limit.ts';
 import { clientIp, emailField, readBody } from '../lib/request.ts';
@@ -72,7 +73,9 @@ export function publicRoutes(services: Services) {
     const mode = model && (await budget.isOpen(model.name)) ? 'ai' : 'menu';
     const branding = !bot.plan || LIMITS[bot.plan].branding;
     // An owner who has paid may hide the chat when the answers run out. Their own previews still show it.
-    const hidden = !hasAnswers(bot) && bot.plan === 'pakke' && bot.when_empty === 'skjul' && sourceOf(bot, origin) === 'widget';
+    const onSite = sourceOf(bot, origin) === 'widget';
+    const hidden = !hasAnswers(bot) && bot.plan === 'pakke' && bot.when_empty === 'skjul' && onSite;
+    if (origin && onSite && bot.user_id) cacheWidget(c, bot.user_id);
     return c.json({ ...toPublicBot(bot, branding, mode), ...(hidden && { hidden }) });
   });
 

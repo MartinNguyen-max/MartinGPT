@@ -6,6 +6,7 @@ import { requireUser, type AuthEnv } from '../auth/session.ts';
 import { createBot, isUuid, listBots, ownedBot, toBot } from '../bots/bots.ts';
 import { saveFaq } from '../bots/indexer.ts';
 import { menuChanged } from '../chat/menu.ts';
+import { refreshWidgets } from '../lib/edge-cache.ts';
 import { UserError } from '../lib/errors.ts';
 import { emailField, readBody } from '../lib/request.ts';
 import type { Services } from '../services.ts';
@@ -60,12 +61,14 @@ export function botRoutes({ db, indexer, embedder, mailer }: Services) {
               launcher = coalesce($8::text::jsonb, launcher) where id = $1`,
       [bot.id, s.name, s.company, s.color, s.tone, s.welcome, s.notifyEmail, s.launcher ? JSON.stringify(s.launcher) : null],
     );
+    refreshWidgets(c.var.user.id);
     return c.json({ bot: toBot(await ownedBot(db, c.var.user.id, bot.id)) });
   });
 
   app.delete('/:id', async (c) => {
     const bot = await ownedBot(db, c.var.user.id, c.req.param('id'));
     await db.query('delete from bots where id = $1', [bot.id]);
+    refreshWidgets(c.var.user.id);
     return c.json({ ok: true });
   });
 

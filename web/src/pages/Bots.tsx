@@ -4,7 +4,7 @@ import { LIMITS } from '../../../shared/plans.ts';
 import type { Bot } from '../../../shared/types.ts';
 import { usePageTitle } from '../components/Layout.tsx';
 import { ErrorText, Field, Loading } from '../components/ui.tsx';
-import { api, useAction, useApi } from '../lib/api.ts';
+import { api, isReading, useAction, useApi } from '../lib/api.ts';
 import { formatDateTime, formatNumber, plural } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
 
@@ -35,7 +35,7 @@ export function AppHome() {
 export function Bots() {
   usePageTitle('Mine botter');
   const { me } = useSession();
-  const { data, error } = useApi<{ bots: Bot[] }>('/bots', 5000);
+  const { data, error } = useApi<{ bots: Bot[] }>('/bots', ({ bots }) => bots.some(isReading) && 5000);
   const { busy, error: createError, run } = useAction();
   const navigate = useNavigate();
   if (!data || !me) return error ? <ErrorText>{error}</ErrorText> : <Loading />;

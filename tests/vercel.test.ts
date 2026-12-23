@@ -47,7 +47,8 @@ const server = createServer(handler).listen(0, '127.0.0.1', () => console.log('p
     base = `http://127.0.0.1:${port}`;
   });
   afterAll(async () => {
-    child?.kill();
+    // Windows can't delete the folder until the process inside it is gone.
+    if (child?.exitCode === null) await new Promise((resolve) => child.once('exit', resolve).kill());
     await database?.stop();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });

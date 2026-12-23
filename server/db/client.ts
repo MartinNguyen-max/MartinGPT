@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { attachDatabasePool } from '@vercel/functions';
 import { config, ROOT } from '../config.ts';
 
 export type Row = Record<string, unknown>;
@@ -34,7 +35,7 @@ async function migrate(db: Db, run: (tx: Db, sql: string) => Promise<unknown>): 
   });
 }
 
-/** PGlite is real Postgres compiled to WebAssembly, so the SQL is the same as on Supabase. */
+/** PGlite is real Postgres compiled to WebAssembly, so the SQL is the same as on Neon. */
 export async function openPglite(dir?: string): Promise<Db> {
   const [{ PGlite }, { vector }] = await Promise.all([
     import('@electric-sql/pglite'),
@@ -57,11 +58,27 @@ export async function openPglite(dir?: string): Promise<Db> {
   return db;
 }
 
+/** The driver's "require" encrypts but accepts any certificate. Neon's is publicly trusted, so there it is checked. */
+export function sslFor(url: string): { ssl?: 'require' | 'verify-full' } {
+  const { hostname } = new URL(url);
+  if (['localhost', '127.0.0.1'].includes(hostname)) return {};
+  return { ssl: hostname.endsWith('.neon.tech') ? 'verify-full' : 'require' };
+}
+
 export async function openPostgres(url: string, max = 5): Promise<Db> {
   const { default: postgres } = await import('postgres');
-  // prepare: false is required by Supabase's transaction pooler.
-  const local = ['localhost', '127.0.0.1'].includes(new URL(url).hostname);
-  const sql = postgres(url, { prepare: false, max, idle_timeout: 20, connect_timeout: 15, onnotice: () => undefined, ...(local ? {} : { ssl: 'require' }) });
+  const sql = postgres(url, {
+    // Neon's pooler (PgBouncer) gives each transaction any free connection, so nothing may be remembered on one.
+    prepare: false,
+    max,
+    // Shorter on Vercel, where the instance has to stay awake until its connections are closed.
+    idle_timeout: config.onVercel ? 5 : 20,
+    connect_timeout: 15,
+    onnotice: () => undefined,
+    ...sslFor(url),
+  });
+  // Closes idle connections before Vercel freezes the instance; a frozen one would leave them hanging.
+  if (config.onVercel) attachDatabasePool(sql);
 
   type Executor = Pick<typeof sql, 'unsafe'>;
   const wrap = (executor: Executor): Db => ({
@@ -82,7 +99,7 @@ export async function openPostgres(url: string, max = 5): Promise<Db> {
 }
 
 export function openDb(): Promise<Db> {
-  if (config.onVercel && !config.databaseUrl) return Promise.reject(new Error('DATABASE_URL is missing. On Vercel the database must be Supabase.'));
+  if (config.onVercel && !config.databaseUrl) return Promise.reject(new Error('DATABASE_URL is missing. On Vercel the database must be Neon.'));
   return config.databaseUrl ? openPostgres(config.databaseUrl) : openPglite(path.join(config.dataDir, 'pg'));
 }
 

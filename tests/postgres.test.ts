@@ -1,13 +1,36 @@
+import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { openPostgres, type Db } from '../server/db/client.ts';
+import { openPostgres, sslFor, type Db } from '../server/db/client.ts';
 
 /**
- * The driver used for Supabase, talking the real wire protocol to a local database.
+ * The driver used for Neon, talking the real wire protocol to a local database.
  * The test server crashes on vector parameters, so those are only covered by api.test.ts (without a network).
  */
+describe('Neon', () => {
+  const url = 'postgresql://ejer:kode@ep-proeve-123456-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require';
+  it('gets an address from the console as it is', async () => {
+    const sql = postgres(url, { prepare: false, ...sslFor(url) });
+    expect(sql.options).toMatchObject({ database: 'neondb', user: 'ejer', ssl: 'verify-full', channel_binding: 'require', prepare: false });
+    // PgBouncer turns away a connection with settings it doesn't know.
+    expect(Object.keys(sql.options.connection)).toEqual(['application_name']);
+    await sql.end();
+  });
+  it('checks the certificate on Neon and encrypts everywhere but locally', () => {
+    expect(sslFor('postgres://a:b@db.example.com/x')).toEqual({ ssl: 'require' });
+    expect(sslFor('postgres://a:b@neon.tech.example.com/x')).toEqual({ ssl: 'require' });
+    expect(sslFor('postgres://a:b@localhost/x')).toEqual({});
+  });
+  it('uses nothing that a pooled connection forgets', () => {
+    const sql = readFileSync('server/db/schema.sql', 'utf8').replace(/--.*$/gm, '');
+    expect(sql).not.toMatch(/^\s*(set|reset|listen|prepare|load)\s/im);
+    expect(sql).not.toMatch(/temp(orary)?\s+table|pg_advisory_lock|concurrently/i);
+  });
+});
+
 describe('Postgres over the network', () => {
   let server: PGLiteSocketServer;
   let db: Db;

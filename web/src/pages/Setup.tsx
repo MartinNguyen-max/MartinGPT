@@ -7,7 +7,7 @@ import { Install } from '../components/Install.tsx';
 import { usePageTitle } from '../components/Layout.tsx';
 import { ErrorText, Field, Loading } from '../components/ui.tsx';
 import { UsageSettings } from '../components/UsageSettings.tsx';
-import { api, useAction, useApi } from '../lib/api.ts';
+import { api, isReading, useAction, useApi } from '../lib/api.ts';
 import { formatNumber } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
 import { AnswersLeft, PackChoice, useBuy } from './Billing.tsx';
@@ -22,7 +22,7 @@ export function Setup() {
   usePageTitle('Kom i gang');
   const { me } = useSession();
   const [params, setParams] = useSearchParams();
-  const { data, error, reload } = useApi<{ bots: Bot[] }>('/bots', 2000);
+  const { data, error, reload } = useApi<{ bots: Bot[] }>('/bots', ({ bots }) => bots.some(isReading) && 2000);
   if (!me || !data) return error ? <ErrorText>{error}</ErrorText> : <Loading />;
 
   const bot = data.bots.find((b) => b.id === params.get('bot')) ?? data.bots[0];
@@ -65,7 +65,7 @@ function SiteStep({ bot, onDone }: { bot: Bot | undefined; onDone: () => Promise
     return (
       <section className="setup-step">
         <h2>Botten læser {bot.host}</h2>
-        {bot.status === 'pending' || bot.status === 'crawling' ? <CrawlProgress bot={bot} /> : (
+        {isReading(bot) ? <CrawlProgress bot={bot} /> : (
           <p>Den har læst {formatNumber(bot.pageCount)} sider og er klar.</p>
         )}
         <p className="muted">Du kan fortsætte, mens den læser.</p>
