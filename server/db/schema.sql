@@ -12,7 +12,6 @@ create table if not exists users (
   password_hash text not null,
   is_test boolean not null default false,
   plan text not null default 'gratis',
-  billing_interval text,
   period_end timestamptz,
   cancel_at_period_end boolean not null default false,
   stripe_customer_id text unique,
@@ -134,53 +133,40 @@ create table if not exists usage (
   primary key (user_id, month)
 );
 
--- Pay as you go: money paid in, in øre. Each AI answer takes PREPAID.perAnswer from the balance.
-alter table users add column if not exists balance_ore integer not null default 0;
-
-create table if not exists deposits (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references users(id) on delete cascade,
-  amount_ore integer not null,
-  refunded_ore integer not null default 0,
-  -- Null for test payments. Unique, so a webhook delivered twice is only counted once.
-  stripe_payment_intent text unique,
-  created_at timestamptz not null default now()
-);
-create index if not exists deposits_user_idx on deposits(user_id, created_at desc);
-
--- Prepaid answers, December 2026: the customer buys packs of AI answers that never expire.
--- plan is now 'gratis' (never bought) or 'pakke' (has bought). Subscriptions and Forbrug are gone.
+-- Monthly plans, December 2026: plan is 'gratis' or an id from PLANS in shared/plans.ts. Each month starts
+-- over with the plan's answers. Everything about the current month is set together; see server/billing.
 alter table users add column if not exists answers_left integer not null default 0;
--- answers_left right after the last top-up; the mails and automatic top-up count from it.
+-- All answers this month: the plan's and those bought on top. What is used is the difference.
 alter table users add column if not exists answers_filled integer not null default 0;
--- The pack bought automatically when REFILL_AT of the answers is used; null means by hand.
-alter table users add column if not exists auto_refill text;
+-- When the answers ran out, so the pace isn't watered down by the days after.
+alter table users add column if not exists answers_empty_at timestamptz;
+alter table users add column if not exists period_start timestamptz;
+-- A smaller plan that takes over at period_end.
+alter table users add column if not exists next_plan text;
 alter table users add column if not exists when_empty text not null default 'knapper';
 alter table users add column if not exists usage_mails boolean not null default true;
-alter table users add column if not exists stripe_payment_method text;
-alter table users add column if not exists refill_started_at timestamptz;
 -- Accounts that existed before the setup guide count as set up; new ones start the guide.
 alter table users add column if not exists setup_done boolean not null default true;
 alter table users alter column setup_done set default false;
-update users set plan = 'pakke' where plan in ('lille', 'mellem', 'stor', 'forbrug');
--- Money left from Forbrug becomes answers at its old price of 5 øre each.
-update users set answers_left = answers_left + balance_ore / 5, answers_filled = answers_left + balance_ore / 5, balance_ore = 0
- where balance_ore > 0;
+-- From the prepaid packs, which were never sold: the plan is gone, answers already there may be used.
+update users set plan = 'gratis' where plan in ('pakke', 'forbrug');
 
-create table if not exists packs (
+-- What is bought on top of the monthly payment: 'topup' for the rest of the month, or 'upgrade'.
+create table if not exists purchases (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references users(id) on delete cascade,
-  pack text not null,
+  kind text not null,
+  -- The new plan after an upgrade.
+  plan text,
   answers integer not null,
   amount_ore integer not null,
-  automatic boolean not null default false,
   -- Null for test payments. Unique, so a payment Stripe reports twice is only counted once.
   stripe_payment_intent text unique,
   created_at timestamptz not null default now()
 );
-create index if not exists packs_user_idx on packs(user_id, created_at desc);
+create index if not exists purchases_user_idx on purchases(user_id, created_at desc);
 
--- Which usage mails were sent, so each is sent once. The key says which month, plan and purchase.
+-- Which usage mails were sent, so each is sent once. The key says which month and how many answers.
 create table if not exists usage_notices (
   user_id uuid not null references users(id) on delete cascade,
   key text not null,
@@ -242,6 +228,5 @@ alter table conversations enable row level security;
 alter table messages enable row level security;
 alter table leads enable row level security;
 alter table usage enable row level security;
-alter table deposits enable row level security;
-alter table packs enable row level security;
+alter table purchases enable row level security;
 alter table usage_notices enable row level security;

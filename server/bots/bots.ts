@@ -80,8 +80,10 @@ export async function createBot(db: Db, input: string, user: User | null): Promi
     if (row!.count >= limit) {
       throw new UserError(
         user.plan === 'gratis'
-          ? 'Den gratis version dækker én hjemmeside. Køb en pakke for at lave flere.'
-          : `Du kan have ${limit} hjemmesider. Skriv til os, hvis du har brug for flere.`,
+          ? 'Den gratis version dækker én hjemmeside. Vælg Mellem eller Stor for at få flere.'
+          : user.plan === 'stor'
+            ? `Du kan have ${limit} hjemmesider. Skriv til os, hvis du har brug for flere.`
+            : `Din plan dækker ${limit === 1 ? 'én hjemmeside' : `${limit} hjemmesider`}. Vælg en større for at få flere.`,
         402,
       );
     }
@@ -118,7 +120,7 @@ export async function ownedBot(db: Db, userId: string, botId: string): Promise<B
   return bot;
 }
 
-/** The owner's tier and bought answers; null for demo bots, which have no owner. */
+/** The owner's plan and answers left; null for demo bots, which have no owner. */
 export type BotWithPlan = BotRow & { plan: Tier | null; answers_left: number | null; when_empty: WhenEmpty | null };
 
 export async function botBySiteKey(db: Db, siteKey: string): Promise<BotWithPlan | null> {

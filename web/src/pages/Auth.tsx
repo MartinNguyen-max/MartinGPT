@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { isPackId, PACKS } from '../../../shared/plans.ts';
+import { isPlanId, PLANS } from '../../../shared/plans.ts';
 import type { Bot } from '../../../shared/types.ts';
 import { NarrowPage, usePageTitle } from '../components/Layout.tsx';
 import { TestLoginButton } from '../components/TestLogin.tsx';
@@ -66,17 +66,17 @@ export function Signup() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
 
-  const packParam = params.get('pakke');
-  const pack = isPackId(packParam) ? packParam : null;
+  const planParam = params.get('plan');
+  const plan = isPlanId(planParam) ? planParam : null;
   const url = params.get('url');
-  // Everyone new goes through the setup guide, with the pack they picked on the landing page.
-  const guide = `/app/kom-i-gang${pack ? `?pakke=${pack}` : ''}`;
+  // Everyone new goes through the setup guide, with the plan they picked on the landing page.
+  const guide = `/app/kom-i-gang${plan ? `?plan=${plan}` : ''}`;
 
   // Someone who was logged in already goes straight on; a new account goes to the guide below.
   const signingUp = useRef(false);
   useEffect(() => {
-    if (me && !busy && !signingUp.current) navigate(pack ? '/app/pakker' : '/app', { replace: true });
-  }, [me, busy, pack, navigate]);
+    if (me && !busy && !signingUp.current) navigate(plan ? '/app/abonnement' : '/app', { replace: true });
+  }, [me, busy, plan, navigate]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     const { email, password } = formData(event);
@@ -102,7 +102,7 @@ export function Signup() {
   }
   return (
     <NarrowPage title="Opret konto">
-      <p>{pack ? `Opret en konto først. Derefter sætter vi botten op, og du betaler for ${PACKS[pack].name}.` : 'Det er gratis, og du skal ikke bruge betalingskort.'}</p>
+      <p>{plan ? `Opret en konto først. Derefter sætter vi botten op, og du betaler for ${PLANS[plan].name}.` : 'Det er gratis, og du skal ikke bruge betalingskort.'}</p>
       <form className="form" onSubmit={submit}>
         <Field label="E-mail"><input name="email" type="email" autoComplete="email" required /></Field>
         <Field label="Adgangskode" hint="Mindst 10 tegn"><input name="password" type="password" autoComplete="new-password" minLength={10} required /></Field>

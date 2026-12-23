@@ -2,8 +2,11 @@ const number = new Intl.NumberFormat('da-DK');
 const dateTime = new Intl.DateTimeFormat('da-DK', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const date = new Intl.DateTimeFormat('da-DK', { day: 'numeric', month: 'long', year: 'numeric' });
 
+const dayMonth = new Intl.DateTimeFormat('da-DK', { day: 'numeric', month: 'long' });
+
 export const formatNumber = (value: number) => number.format(value);
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
+export const formatDay = (iso: string) => dayMonth.format(new Date(iso));
 export const formatDate = (iso: string) => date.format(new Date(iso));
 export const plural = (count: number, one: string, many: string) => `${formatNumber(count)} ${count === 1 ? one : many}`;
 

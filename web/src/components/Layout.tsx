@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
-import { WARN_AT } from '../../../shared/plans.ts';
+import { isRunningLow, pace } from '../../../shared/plans.ts';
 import type { Me } from '../../../shared/types.ts';
 import { api } from '../lib/api.ts';
 import { formatNumber } from '../lib/format.ts';
@@ -48,7 +48,7 @@ export function TopBar({ section }: { section?: ReactNode } = {}) {
               </Link>
             )}
             {!section && <NavLink to="/app" className={() => (inBots ? 'active' : '')}>Mine botter</NavLink>}
-            <NavLink to="/app/pakker">Pakker</NavLink>
+            <NavLink to="/app/abonnement">Abonnement</NavLink>
             <NavLink to="/app/konto">Konto</NavLink>
             <button type="button" className="link" onClick={() => void logout()}>Log ud</button>
           </nav>
@@ -94,7 +94,7 @@ export function AppLayout() {
     <SectionContext.Provider value={setSection}>
       <div className="app">
         <TopBar section={section} />
-        {location.pathname !== '/app/pakker' && <UsageBanner me={me} />}
+        {location.pathname !== '/app/abonnement' && <UsageBanner me={me} />}
         <main className="app-main">
           <Outlet />
         </main>
@@ -105,17 +105,15 @@ export function AppLayout() {
 
 /** Shown in the app when the answers are running out: the same moments as the mails. */
 function UsageBanner({ me }: { me: Me }) {
-  if (me.tier !== 'pakke' || me.answersFilled <= 0) return null;
+  if (!isRunningLow(me)) return null;
   const left = me.answersLeft;
-  if (left > Math.round(me.answersFilled * (1 - WARN_AT))) return null;
-  // With automatic top-up the pack is bought before the answers run out; only an empty tank needs saying.
-  if (me.autoRefill && left > 0) return null;
+  if (left > 0 && !pace(me).missing) return null;
   const text = left === 0
-    ? `Dine AI-svar er brugt, så chatten ${me.whenEmpty === 'skjul' ? 'er skjult på din side' : 'svarer med den gratis AI'}.`
-    : `Du har ${formatNumber(left)} AI-svar tilbage.`;
+    ? `Månedens AI-svar er brugt, så chatten ${me.whenEmpty === 'skjul' ? 'er skjult på din side' : 'svarer med den gratis AI'}.`
+    : `Du har ${formatNumber(left)} AI-svar tilbage i denne måned.`;
   return (
     <p className="usage-banner" role="status">
-      {text} <Link to="/app/pakker">Køb en pakke</Link>
+      {text} <Link to="/app/abonnement">Få flere</Link>
     </p>
   );
 }

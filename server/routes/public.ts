@@ -74,7 +74,7 @@ export function publicRoutes(services: Services) {
     const branding = !bot.plan || LIMITS[bot.plan].branding;
     // An owner who has paid may hide the chat when the answers run out. Their own previews still show it.
     const onSite = sourceOf(bot, origin) === 'widget';
-    const hidden = !hasAnswers(bot) && bot.plan === 'pakke' && bot.when_empty === 'skjul' && onSite;
+    const hidden = !hasAnswers(bot) && bot.plan !== null && bot.plan !== 'gratis' && bot.when_empty === 'skjul' && onSite;
     if (origin && onSite && bot.user_id) cacheWidget(c, bot.user_id);
     return c.json({ ...toPublicBot(bot, branding, mode), ...(hidden && { hidden }) });
   });

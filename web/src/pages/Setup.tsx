@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { AI_MODEL_NAME, isPackId } from '../../../shared/plans.ts';
+import { PLAN_LIST, AI_MODEL_NAME, isPlanId } from '../../../shared/plans.ts';
 import type { Bot } from '../../../shared/types.ts';
 import { CrawlProgress } from '../components/CrawlProgress.tsx';
 import { Install } from '../components/Install.tsx';
@@ -10,7 +10,7 @@ import { UsageSettings } from '../components/UsageSettings.tsx';
 import { api, isReading, useAction, useApi } from '../lib/api.ts';
 import { formatNumber } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
-import { AnswersLeft, PackChoice, useBuy } from './Billing.tsx';
+import { AnswersLeft, PlanChoice, useBuy } from './Billing.tsx';
 
 const STEPS = ['Din hjemmeside', 'Sådan svarer botten', 'Sæt chatten på'] as const;
 
@@ -26,10 +26,10 @@ export function Setup() {
   if (!me || !data) return error ? <ErrorText>{error}</ErrorText> : <Loading />;
 
   const bot = data.bots.find((b) => b.id === params.get('bot')) ?? data.bots[0];
-  // Coming back from paying lands on the step where the pack was chosen.
+  // Coming back from paying lands on the step where the plan was chosen.
   const step = Number(params.get('trin') ?? (params.get('betalt') ? 2 : bot ? 2 : 1));
   const go = (next: number) => {
-    const keep = Object.fromEntries([...params].filter(([key]) => key === 'pakke' || key === 'bot'));
+    const keep = Object.fromEntries([...params].filter(([key]) => key === 'plan' || key === 'bot'));
     setParams({ ...keep, ...(bot && { bot: bot.id }), trin: String(next) });
     window.scrollTo(0, 0);
   };
@@ -90,10 +90,10 @@ function SiteStep({ bot, onDone }: { bot: Bot | undefined; onDone: () => Promise
 function AnswerStep({ onDone }: { onDone: () => void }) {
   const { me } = useSession();
   const [params] = useSearchParams();
-  const [choice, setChoice] = useState<'gratis' | 'ai'>(isPackId(params.get('pakke')) || (me?.answersLeft ?? 0) > 0 ? 'ai' : 'gratis');
-  const { busy, error, buy } = useBuy('/app/kom-i-gang');
+  const [choice, setChoice] = useState<'gratis' | 'ai'>(isPlanId(params.get('plan')) || (me && me.tier !== 'gratis') ? 'ai' : 'gratis');
+  const { busy, error, choose } = useBuy('/app/kom-i-gang');
   if (!me) return null;
-  const hasAnswers = me.answersLeft > 0;
+  const paying = me.tier !== 'gratis';
   return (
     <section className="setup-step">
       <h2>Hvordan skal botten svare dine kunder?</h2>
@@ -107,17 +107,17 @@ function AnswerStep({ onDone }: { onDone: () => void }) {
         <label className={choice === 'ai' ? 'picked' : ''}>
           <input type="radio" name="kind" checked={choice === 'ai'} onChange={() => setChoice('ai')} />
           <strong>{AI_MODEL_NAME.split(' fra ')[0]}</strong>
-          <span>{AI_MODEL_NAME} svarer hurtigere og forstår mere. Du køber svar i pakker.</span>
+          <span>{AI_MODEL_NAME} svarer hurtigere og forstår mere. Fra {PLAN_LIST[0]!.price} kr. om måneden.</span>
         </label>
       </div>
 
       {choice === 'ai' && (
         <>
-          {hasAnswers ? <div className="current-plan"><AnswersLeft me={me} /></div> : (
+          {paying ? <div className="current-plan"><AnswersLeft me={me} /></div> : (
             <>
-              <h3>Vælg en pakke</h3>
-              <p className="muted">Betal én gang. Svarene udløber ikke, og der er ingen binding.</p>
-              <PackChoice me={me} busy={busy} onChoose={(pack) => void buy(pack)} label="Betal for" />
+              <h3>Vælg en plan</h3>
+              <p className="muted">Betal måned for måned, og stop når du vil. Er du i tvivl, så start med Mini. Du kan altid skifte.</p>
+              <PlanChoice me={me} busy={busy} onChoose={(plan) => void choose(plan)} />
               <ErrorText>{error}</ErrorText>
             </>
           )}
@@ -127,7 +127,7 @@ function AnswerStep({ onDone }: { onDone: () => void }) {
       )}
 
       <div className="actions">
-        {choice === 'gratis' || hasAnswers ? (
+        {choice === 'gratis' || paying ? (
           <button type="button" className="button" onClick={onDone}>Næste</button>
         ) : (
           <button type="button" className="button quiet" onClick={onDone}>Spring over, og brug den gratis AI indtil videre</button>

@@ -11,7 +11,7 @@ Opdateret 23. december 2026.
 ## Betaling
 
 - **Stripe.** `STRIPE_SECRET_KEY` og `STRIPE_WEBHOOK_SECRET`, og webhooken (se README).
-- **Prøv automatisk optankning med Stripes testkort**, også et kort, der kræver godkendelse fra banken. Det er kun testet mod en efterligning af Stripe.
+- **Prøv abonnementet i Stripes testtilstand:** køb, fornyelse, tilkøb, skift op og ned, opsigelse og et kort, der bliver afvist. Det er kun testet mod en efterligning af Stripe.
 - **Moms.** Beslut, om priserne er med eller uden moms, og skriv det ved priserne. Se `docs/priser-og-trafik.md`.
 
 ## Firma og jura

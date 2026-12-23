@@ -81,14 +81,15 @@ export function Bots() {
       ) : (
         <p>
           {me.tier === 'gratis'
-            ? <>Den gratis version dækker én hjemmeside. <Link to="/app/pakker">Køb en pakke</Link> for at få op til {LIMITS.pakke.bots}.</>
-            : `Du kan have ${plural(LIMITS.pakke.bots, 'hjemmeside', 'hjemmesider')}. Skriv til os, hvis du har brug for flere.`}
+            ? 'Den gratis version dækker én hjemmeside. '
+            : `Din plan dækker ${plural(LIMITS[me.tier].bots, 'hjemmeside', 'hjemmesider')}. `}
+          {me.tier === 'stor' ? 'Skriv til os, hvis du har brug for flere.' : <Link to="/app/abonnement">Vælg en større plan for at få flere</Link>}
         </p>
       )}
       <p className="muted">
-        {me.tier === 'gratis' && me.answersLeft === 0
+        {me.tier === 'gratis'
           ? 'Du bruger den gratis version med en mindre AI.'
-          : `Du har ${formatNumber(me.answersLeft)} AI-svar tilbage. Du har brugt ${formatNumber(me.usage.thisMonth)} i denne måned.`}
+          : `Du har ${formatNumber(me.answersLeft)} af ${formatNumber(me.answersFilled)} AI-svar tilbage i denne måned.`}
       </p>
     </>
   );

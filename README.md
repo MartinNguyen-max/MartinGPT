@@ -3,7 +3,7 @@
 En dansk chatbot til små virksomheders hjemmesider. Du skriver en webadresse, og botten læser siden. Den findes i to udgaver:
 
 - **Gratis**: en åben AI-model hos Cloudflare svarer ud fra siden. Når dagens gratis kvote er brugt, skifter chatten til knapper, hvor kunden trykker sig frem gennem emner fra hjemmesiden (`server/rag/menu.ts`).
-- **AI-chat** (pakkerne Lille, Mellem og Stor): ejeren køber AI-svar på forhånd, og de udløber ikke. Kunden skriver, og en AI svarer ud fra siden. Kender den ikke svaret, siger den det og tilbyder kunden at skrive en besked. Kan AI'en ikke svare (ingen model, svarene brugt, model nede), skifter chatten til knapperne i stedet for at gætte. Ejeren kan i stedet vælge at skjule chatten, når svarene er brugt.
+- **AI-chat** (planerne Mini, Lille, Mellem og Stor): ejeren betaler måned for måned og får et antal AI-svar. Løber de tør, kan de købe til resten af måneden eller skifte op og kun betale forskellen. Kunden skriver, og en AI svarer ud fra siden. Kender den ikke svaret, siger den det og tilbyder kunden at skrive en besked. Kan AI'en ikke svare (ingen model, svarene brugt, model nede), skifter chatten til knapperne i stedet for at gætte. Ejeren kan i stedet vælge at skjule chatten, når svarene er brugt.
 
 Priserne og CVR-teksten er pladsholdere.
 
@@ -38,7 +38,7 @@ Kopiér `.env.example` til `.env`. Intet af det er nødvendigt for at prøve sid
 | Nye konti | `SIGNUPS_OPEN=true` | Lukket i drift |
 | Natligt job | `CRON_SECRET`, og kald `/api/cron/maintenance` én gang i døgnet. Vercel gør det selv | Kører kun, når serveren starter |
 | Neon (database) | `DATABASE_URL` fra Connect med Connection pooling slået til. Tabellerne oprettes af sig selv | Databasen ligger i `data/` |
-| Stripe (betaling) | `STRIPE_SECRET_KEY`. Webhook til `/api/billing/webhook` med `checkout.session.completed` (køb af pakker) og `payment_intent.succeeded` (automatisk optankning, som banken godkendte bagefter), og `STRIPE_WEBHOOK_SECRET` | Testbetaling uden penge |
+| Stripe (betaling) | `STRIPE_SECRET_KEY`. Webhook til `/api/billing/webhook` med `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated` og `customer.subscription.deleted`, og `STRIPE_WEBHOOK_SECRET` | Testbetaling uden penge |
 | Mail | `SMTP_URL` og `MAIL_FROM` | Mails skrives i serverens log |
 | Drift | `NODE_ENV=production`, `PUBLIC_URL=https://…`, `TRUST_PROXY=true` bag en proxy | Testlogin og testbetaling er slået til |
 

@@ -74,7 +74,7 @@ export const Terms = () => (
   <LegalPage title="Vilkår">
     <p>MartinGPT drives som hobbyprojekt fra Aarhus. CVR: ikke registreret endnu.</p>
     <h2>Det får du</h2>
-    <p>En chatbot, der svarer ud fra din hjemmeside og dine egne svar, og AI-svar efter de pakker, du har købt.</p>
+    <p>En chatbot, der svarer ud fra din hjemmeside og dine egne svar, og det antal AI-svar om måneden, som din plan giver.</p>
     <h2>Dit ansvar</h2>
     <p>
       Brug kun MartinGPT på hjemmesider, du selv har ansvar for. Hold øje med bottens svar, og ret dem, der er forkerte.
@@ -82,9 +82,13 @@ export const Terms = () => (
     </p>
     <h2>Betaling og opsigelse</h2>
     <p>
-      Du køber AI-svar i pakker og betaler forud. Der er intet abonnement og ingen binding. Svarene udløber ikke, men
-      penge for købte svar betales ikke tilbage. Slår du automatisk optankning til, trækker vi prisen for den valgte pakke
-      på dit kort, når 90 % af svarene er brugt. Du kan slå det fra når som helst.
+      Du betaler forud for en måned ad gangen, og planen fornyes hver måned, til du opsiger den. Der er ingen binding.
+      Opsiger du, kan du bruge resten af den betalte måned. AI-svar gælder i den måned, de hører til, også dem, du køber
+      ekstra, og ubrugte svar bliver ikke overført eller betalt tilbage. Skifter du til en større plan, betaler du
+      forskellen med det samme. En mindre plan gælder fra næste måned. Vi køber aldrig ekstra svar for dig.
+    </p>
+    <p>
+      Lukker vi tjenesten, stopper vi betalingerne.
     </p>
     <h2>Drift</h2>
     <p>Vi gør os umage, men lover ikke, at tjenesten altid er oppe.</p>

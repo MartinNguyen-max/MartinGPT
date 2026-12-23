@@ -1,5 +1,5 @@
 import type { Launcher } from './launcher.ts';
-import type { PackId, Tier, WhenEmpty } from './plans.ts';
+import type { Month, PlanId, WhenEmpty } from './plans.ts';
 
 export type BotStatus = 'pending' | 'crawling' | 'ready' | 'failed';
 export type Tone = 'venlig' | 'formel' | 'frisk';
@@ -140,24 +140,18 @@ export interface Stats {
   unanswered: { question: string; count: number; lastAt: string }[];
 }
 
-export interface Me {
+export interface Me extends Month {
   id: string;
   email: string;
   isTest: boolean;
-  tier: Tier;
-  answersLeft: number;
-  /** answersLeft right after the last top-up. */
-  answersFilled: number;
-  /** The pack bought automatically when REFILL_AT is used; null: by hand. */
-  autoRefill: PackId | null;
+  /** Cancelled: the plan stops at periodEnd. */
+  cancelled: boolean;
+  /** A smaller plan that takes over at periodEnd. */
+  nextPlan: PlanId | null;
   whenEmpty: WhenEmpty;
   /** Mails when the AI answers are running out. */
   usageMails: boolean;
   setupDone: boolean;
-  /** Stripe has a card for automatic top-up. */
-  cardSaved: boolean;
-  /** AI answers this calendar month, and the average a month lately. */
-  usage: { thisMonth: number; perMonth: number };
 }
 
 export interface AppConfig {

@@ -138,8 +138,8 @@ export function Shopfront() {
             <p>
               {view === 'side' ? 'Tryk på knappen i hjørnet, og prøv chatten. ' : ''}
               {chat.mode === 'ai' && (chat.siteKey === EXAMPLE_KEY && config?.engine === 'claude'
-                ? 'Her svarer Claude Haiku, ligesom når du har en pakke. '
-                : 'Her svarer den gratis AI. Med en pakke svarer Claude Haiku, som er hurtigere og klogere. ')}
+                ? 'Her svarer Claude Haiku, ligesom i de betalte planer. '
+                : 'Her svarer den gratis AI. I de betalte planer svarer Claude Haiku, som er hurtigere og klogere. ')}
               {chat.siteKey === EXAMPLE_KEY
                 ? <a href="/eksempel/">Se botten på frisørens side</a>
                 : <Link to={`/opret?url=${encodeURIComponent(demo?.url ?? '')}`}>Behold botten gratis</Link>}

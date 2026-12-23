@@ -24,11 +24,11 @@ export function Account() {
       </p>
       <p>
         <Link to="/app/kom-i-gang?trin=1">Gå gennem opsætningen igen</Link>. Mails om dit forbrug styrer du under{' '}
-        <Link to="/app/pakker">Pakker</Link>.
+        <Link to="/app/abonnement">Abonnement</Link>.
       </p>
       <section className="danger-zone">
         <h2>Slet konto</h2>
-        <p>Alle dine botter, samtaler og beskeder bliver slettet med det samme. Det kan ikke fortrydes.</p>
+        <p>Alle dine botter, samtaler og beskeder bliver slettet med det samme, og et abonnement stopper. Det kan ikke fortrydes.</p>
         <ErrorText>{error}</ErrorText>
         <ConfirmButton confirm="Slet alt for altid" onConfirm={() => void remove()}>
           Slet konto

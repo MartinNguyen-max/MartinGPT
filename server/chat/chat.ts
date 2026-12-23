@@ -12,12 +12,7 @@ export type ChatSource = 'widget' | 'demo' | 'test';
 
 export const currentMonth = () => new Date().toISOString().slice(0, 7);
 
-export async function aiAnswersUsed(db: Db, userId: string): Promise<number> {
-  const [row] = await db.query<{ ai_answers: number }>('select ai_answers from usage where user_id = $1 and month = $2', [userId, currentMonth()]);
-  return row?.ai_answers ?? 0;
-}
-
-/** Whether the owner has bought answers left. Demo bots on the landing page have none. */
+/** Whether the owner has answers left from a paid plan. Demo bots on the landing page have none. */
 export const hasAnswers = (bot: Pick<BotWithPlan, 'user_id' | 'answers_left'>) => Boolean(bot.user_id) && (bot.answers_left ?? 0) > 0;
 
 /**
@@ -120,7 +115,11 @@ export async function* chat({ db, llm: paidLlm, freeLlm = null, embedder, bot, m
     );
     if (paid) {
       // Two answers at the same moment can take the last answer twice; it never goes below zero.
-      await db.query('update users set answers_left = greatest(answers_left - 1, 0) where id = $1', [bot.user_id]);
+      await db.query(
+        `update users set answers_left = greatest(answers_left - 1, 0),
+                answers_empty_at = case when answers_left <= 1 then coalesce(answers_empty_at, now()) end where id = $1`,
+        [bot.user_id],
+      );
       onPaidAnswer?.(bot.user_id);
     }
   }

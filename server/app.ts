@@ -71,7 +71,7 @@ export function createApp(services: Services): Hono {
 
   app.route('/api', publicRoutes(services));
   for (const prefix of ['/api/me', '/api/auth/*', '/api/bots/*']) app.use(prefix, sameOrigin);
-  for (const action of ['checkout', 'confirm-test', 'cancel', 'resume']) app.use(`/api/billing/${action}`, sameOrigin);
+  for (const action of ['plan', 'topup', 'confirm-test', 'cancel', 'resume']) app.use(`/api/billing/${action}`, sameOrigin);
   app.route('/api/cron', cronRoutes(services));
   app.route('/api', authRoutes(services));
   app.route('/api/bots', botRoutes(services));

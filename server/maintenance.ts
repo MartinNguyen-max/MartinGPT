@@ -1,4 +1,5 @@
 import { LIMITS, RETENTION_DAYS, type Tier } from '../shared/plans.ts';
+import { TestBilling } from './billing/billing.ts';
 import { ensureExample } from './seed.ts';
 import type { Services } from './services.ts';
 
@@ -33,6 +34,7 @@ export async function moveLeadsIntoConversations(db: Services['db']): Promise<vo
 export async function runMaintenance(services: Services): Promise<void> {
   const { db, indexer, embedder } = services;
   await ensureExample(services);
+  if (services.billing instanceof TestBilling) await services.billing.renewDue();
   await db.query('delete from sessions where expires_at < now()');
   await db.query('delete from password_resets where expires_at < now()');
   await db.query('delete from bots where expires_at < now()');

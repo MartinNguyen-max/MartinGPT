@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
-import type { PackId, Tier, WhenEmpty } from '../../shared/plans.ts';
+import type { PlanId, Tier, WhenEmpty } from '../../shared/plans.ts';
 import { config } from '../config.ts';
 import type { Db } from '../db/client.ts';
 import { UserError } from '../lib/errors.ts';
@@ -14,16 +14,19 @@ export interface User {
   id: string;
   email: string;
   is_test: boolean;
-  /** gratis until the first pack is bought. */
   plan: Tier;
   answers_left: number;
   answers_filled: number;
-  auto_refill: PackId | null;
+  answers_empty_at: Date | string | null;
+  period_start: Date | string | null;
+  period_end: Date | string | null;
+  cancel_at_period_end: boolean;
+  next_plan: PlanId | null;
   when_empty: WhenEmpty;
   usage_mails: boolean;
   setup_done: boolean;
   stripe_customer_id: string | null;
-  stripe_payment_method: string | null;
+  stripe_subscription_id: string | null;
 }
 
 export type AuthEnv = { Variables: { user: User } };
@@ -48,8 +51,8 @@ export async function currentUser(c: Context, db: Db): Promise<User | null> {
   const token = getCookie(c, COOKIE);
   if (!token) return null;
   const [user] = await db.query<User>(
-    `select u.id, u.email, u.is_test, u.plan, u.answers_left, u.answers_filled, u.auto_refill, u.when_empty, u.usage_mails,
-            u.setup_done, u.stripe_customer_id, u.stripe_payment_method
+    `select u.id, u.email, u.is_test, u.plan, u.answers_left, u.answers_filled, u.answers_empty_at, u.when_empty, u.usage_mails,
+            u.setup_done, u.period_start, u.period_end, u.cancel_at_period_end, u.next_plan, u.stripe_customer_id, u.stripe_subscription_id
      from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > now()`,
     [hashToken(token)],
   );

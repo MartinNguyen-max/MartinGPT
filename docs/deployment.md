@@ -2,7 +2,7 @@
 
 Målet er https://martingpt.mmaxlab.com med Vercel, Neon og Cloudflare på deres gratis planer. Regn med en time første gang.
 
-**Læs først:** Vercels gratis plan (Hobby) må kun bruges til "personal or non-commercial use" ([vilkår](https://vercel.com/legal/terms)). En lukket test uden salg er i orden. Før du sælger pakker, skal projektet over på Vercel Pro.
+**Læs først:** Vercels gratis plan (Hobby) må kun bruges til "personal or non-commercial use" ([vilkår](https://vercel.com/legal/terms)). En lukket test uden salg er i orden. Før du sælger abonnementer, skal projektet over på Vercel Pro.
 
 ## Sådan hænger det sammen
 

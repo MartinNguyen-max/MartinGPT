@@ -56,57 +56,42 @@ Formel: besøgende × 3 % × 3 svar × pris pr. svar.
 
 ## 4. Vores priser
 
-**Fra 20. december 2026 sælger vi forudbetalte pakker, ligesom et taletidskort.** Abonnementerne, årlig betaling, Forbrug og "ekstra svar" er væk.
+**Fra 23. december 2026 sælger vi månedlige planer.** De forudbetalte pakker er væk. De nåede aldrig at blive solgt.
 
-| Pakke | Pris | AI-svar | Ca. samtaler | Pr. svar | Udgift, alt brugt | Avance |
-|---|---|---|---|---|---|---|
-| Gratis | 0 kr. | knapper | | | | |
-| Lille | 49 kr. | 1.000 | 330 | 4,9 øre | 8,04 kr. | ca. 510 % |
-| Mellem | 199 kr. | 5.000 | 1.670 | 4,0 øre | 32,28 kr. | ca. 515 % |
-| Stor | 599 kr. | 20.000 | 6.670 | 3,0 øre | 120,79 kr. | ca. 395 % |
+| Plan | Pr. måned | AI-svar | Ca. samtaler | Pr. svar | Hjemmesider | Udgift, alt brugt | Tilbage til os |
+|---|---|---|---|---|---|---|---|
+| Gratis | 0 kr. | gratis AI | | | 1 | | |
+| Mini | 39 kr. | 1.000 | 330 | 3,9 øre | 1 | 7,89 kr. | 31 kr. |
+| Lille | 79 kr. | 3.000 | 1.000 | 2,6 øre | 1 | 19,49 kr. | 60 kr. |
+| Mellem | 159 kr. | 8.000 | 2.670 | 2,0 øre | 2 | 48,19 kr. | 111 kr. |
+| Stor | 349 kr. | 20.000 | 6.670 | 1,7 øre | 3 | 117,04 kr. | 232 kr. |
 
-Udgift = AI-svar med Haiku (0,55 øre pr. svar) + Stripe (1,5 % + 1,80 kr. pr. betaling).
+Udgift = AI-svar med Haiku (0,55 øre, et skøn) + Stripes kortgebyr (1,5 % + 1,80 kr.). Tager Stripe også et gebyr for abonnementer, skal det trækkes fra. Tallene er før moms, skat og faste udgifter.
 
-**Hvad tjener vi, når hele pakken er brugt?**
+### Reglerne
 
-| Pakke | Pris | Stripe | AI | Tilbage til os | Andel af prisen |
-|---|---|---|---|---|---|
-| Lille | 49 kr. | 2,54 kr. | 5,50 kr. | 40,97 kr. | 84 % |
-| Mellem | 199 kr. | 4,79 kr. | 27,50 kr. | 166,72 kr. | 84 % |
-| Stor | 599 kr. | 10,79 kr. | 110,00 kr. | 478,22 kr. | 80 % |
+- **Kun måned for måned.** Ingen årlig betaling og ingen binding, så vi aldrig skylder nogen et år, hvis vi lukker.
+- **Hver måned starter forfra.** Ubrugte svar bliver ikke overført, heller ikke dem, der er købt ekstra.
+- **Ved 80 % brugt** får kunden en mail, men kun hvis svarene ikke ser ud til at række. Så er der to valg:
+  1. **Køb til resten af måneden.** Svar pr. dag indtil nu × dage tilbage − svar tilbage, rundet op til nærmeste 50. Prisen er planens egen pris pr. svar. Mindst 10 kr. og højst én hel plan ad gangen.
+  2. **Skift til en større plan.** Der er intet gebyr. Kunden betaler forskellen i pris og får forskellen i svar med det samme.
+- **Vi siger, hvad der er billigst for kunden,** også når vi tjener mindre på det.
+- **En mindre plan** gælder fra næste måned. **Opsigelse** gælder fra månedens slutning.
+- **Vi køber aldrig noget automatisk.** Gør kunden ingenting, svarer den gratis AI, eller chatten skjules.
 
-Tallene er før moms, skat og faste udgifter (server, domæne). Opkræver vi moms, går en femtedel af en pris inklusive moms til staten. Fortjenesten pr. pakke er den samme, uanset hvor hurtigt kunden bruger den; den kommer bare på forskellige tidspunkter. Svarene udløber ikke, så vi regner altid med, at de bliver brugt. Der er intet "typisk forbrug", der giver ekstra avance.
+Eksempel: Mini er brugt på 20 dage, altså 50 svar om dagen. Der er 10 dage tilbage, så tilkøbet er 500 svar for 20 kr. Et skift til Lille koster 40 kr. og giver 2.000 svar.
 
-- **Svarene udløber ikke.** Nye pakker lægges oven i dem, kunden har. Penge for købte svar betales ikke tilbage. Det står i vilkårene.
-- **Større pakke = billigere pr. svar.**
-- **Automatisk optankning** (valgfri): når 90 % af den seneste optankning er brugt, køber vi den pakke, kunden har valgt, med det gemte kort. Kunden får altid en kvittering på mail. Afviser banken, får kunden en mail om det, og vi prøver igen tidligst 6 timer efter.
-- **Mails** (kan slås fra): ved 80 % brugt, hvis automatisk optankning er slået fra, og når svarene er brugt. Mailen siger, hvor mange svar kunden bruger om måneden, hvor længe resten rækker, og hvor længe hver pakke ville række.
-- **Når svarene er brugt**, vælger kunden selv: gratis knapper eller skjul chatten.
-- **Gratis** giver knapper, 1 hjemmeside og 15 sider. Har man købt én pakke, får man 3 hjemmesider, 500 sider og ingen "Lavet med MartinGPT".
-- Gamle saldoer fra Forbrug blev lavet om til svar til 5 øre stykket.
+Regnestykkerne står i `shared/plans.ts`, betalingen i `server/billing/billing.ts` og mailene i `server/billing/usage.ts`.
 
-Alt står i `shared/plans.ts` (`PACKS`, `WARN_AT`, `REFILL_AT`, `LIMITS`). Mailene og optankningen ligger i `server/billing/usage.ts`.
+### Hvorfor måned og ikke pakker?
 
-### Hvorfor ikke abonnement?
-
-De fleste SaaS-firmaer sælger abonnement, fordi:
-
-- **Faste, forudsigelige indtægter.** Investorer og banker værdisætter et firma efter de månedlige indtægter.
-- **Mange betaler for mere, end de bruger.** Kunder køber en plan "for en sikkerheds skyld" og bruger den halvt. Det er ren fortjeneste.
-- **Folk glemmer at opsige.** Det holder på kunder, der ellers ville være gået.
-- **Det dækker faste udgifter** som server og support, også når kunden ikke bruger noget.
-
-For os passer pakker bedre:
-
-- Vores udgift er næsten kun pr. svar, så vi taber aldrig på en pakke.
-- Små virksomheder har få og svingende besøg. En frisør med 2.000 besøgende bruger ca. 180 svar om måneden, så Lille rækker i ca. 5 måneder. Et abonnement ville føles som spild.
-- Det er nemt at forstå, og der er ingen binding. Det er et salgsargument over for konkurrenterne, der tager 199–1.500 kr. om måneden.
-
-Ulempen er, at vi tjener mindre på kunder, der bruger lidt, og at indtægten svinger. Serveren (fx 100 kr. om måneden) skal betales af ca. 3 Lille-pakker om måneden på tværs af alle kunder.
+- Faste indtægter, der dækker faste udgifter, også når kunden bruger lidt.
+- 39 kr. om måneden er en lille beslutning for en lille virksomhed. En frisør med 2.000 besøgende bruger ca. 180 svar om måneden, så Mini rækker rigeligt.
+- Ulempen er, at kunder med få besøg betaler for svar, de ikke bruger. For dem er den gratis version også et godt valg.
 
 ### Opsætningsguiden
 
-Nye konti går gennem `/app/kom-i-gang`: hjemmeside → gratis eller pakke, automatisk optankning og hvad der sker, når svarene er brugt → betal → sæt linjen på siden, med hjælp på mail (og telefon, når `CONTACT_PHONE` i `shared/plans.ts` er udfyldt). Konti fra før guiden tæller som færdige. Testkontoen har et link til at prøve guiden.
+Nye konti går gennem `/app/kom-i-gang`: hjemmeside → gratis eller en plan, og hvad der sker, når svarene er brugt → betal → sæt linjen på siden, med hjælp på mail (og telefon, når `CONTACT_PHONE` i `shared/plans.ts` er udfyldt). Konti fra før guiden tæller som færdige.
 
 **Ikke bygget endnu:** kvittering fra os (Stripe kan sende dem, hvis det er slået til).
 
@@ -126,7 +111,7 @@ Research 17. december 2026. Tallene kommer mest fra udbydernes egne sider eller 
 | SiteGPT | 39–59 dollar (ca. 250–380 kr.) om måneden |
 | Tidio | Fra ca. 24 dollar. AI'en Lyro fra 32,50 dollar for 50 samtaler |
 
-Til sammenligning koster en samtale hos os ca. 9–15 øre, alt efter pakken. Intercom tager ca. 6,40 kr. for én samtale. Vores Lille til 49 kr. rækker typisk flere måneder for en lille side.
+Til sammenligning koster en samtale hos os ca. 5–12 øre, alt efter planen. Intercom tager ca. 6,40 kr. for én samtale.
 
 Vi er så billige, fordi vi bruger en billig model, sender kun de relevante dele af siden og ikke regner timer med. Det kan vi altid hæve senere. Det er sværere at sætte prisen ned for kunder, der har vænnet sig til en høj pris.
 
@@ -143,4 +128,4 @@ Vi er så billige, fordi vi bruger en billig model, sender kun de relevante dele
 
 ## Den gratis version
 
-Den gratis version og prøven på forsiden svarer med en åben AI-model hos Cloudflare. Den er gratis op til 10.000 neurons i døgnet, cirka 400 svar for alle kunder tilsammen (overslag). Derefter viser chatten knapper. Med en pakke svarer Claude Haiku i stedet, og den er ikke bundet af den gratis kvote. Når en pakkes svar er brugt, skifter chatten til den gratis AI, med mindre ejeren har valgt at skjule den.
+Den gratis version og prøven på forsiden svarer med en åben AI-model hos Cloudflare. Den er gratis op til 10.000 neurons i døgnet, cirka 400 svar for alle kunder tilsammen (overslag). Derefter viser chatten knapper. I de betalte planer svarer Claude Haiku i stedet, og den er ikke bundet af den gratis kvote. Når månedens svar er brugt, skifter chatten til den gratis AI, med mindre ejeren har valgt at skjule den.

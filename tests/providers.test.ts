@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { User } from '../server/auth/session.ts';
 import { ClaudeLlm } from '../server/rag/llm/claude.ts';
 
 vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_stub');
@@ -45,37 +46,89 @@ describe('Claude', () => {
   });
 });
 
-describe('Stripe packs', () => {
-  it('adds a pack once, only from a signed event, and saves the card for automatic top-up', async () => {
+describe('Stripe plans', () => {
+  it('follows the subscription through a new month, an upgrade, a top-up and the end', async () => {
     const db = await openPglite();
-    const [user] = await db.query<{ id: string }>("insert into users (email, password_hash) values ('a@x.example', 'x') returning id");
+    const [row] = await db.query<{ id: string }>("insert into users (email, password_hash) values ('a@x.example', 'x') returning id");
+    const userId = row!.id;
+    const user = async () => (await db.query<User>('select * from users'))[0]!;
+    const state = async () => { const u = await user(); return [u.plan, u.answers_left, u.answers_filled]; };
     const billing = new StripeBilling(db, 'sk_test_stub');
     const stripe = new Stripe('sk_test_stub');
-    const intents = Object.getPrototypeOf(stripe.paymentIntents) as { retrieve: unknown; create: unknown };
-    vi.spyOn(intents as any, 'retrieve').mockImplementation((async () => ({ id: 'pi_1', payment_method: 'pm_1' })) as never);
-    const payload = JSON.stringify({
-      id: 'evt_1', object: 'event', type: 'checkout.session.completed',
-      data: { object: { id: 'cs_1', object: 'checkout.session', mode: 'payment', payment_status: 'paid', amount_total: 19_900, payment_intent: 'pi_1', customer: 'cus_1', metadata: { userId: user!.id, kind: 'pack', pack: 'mellem' } } },
+    const day = 86_400;
+    let begin = Math.floor(Date.now() / 1000) - 20 * day;
+    const sub = (id: string, plan: string) => ({
+      id, status: 'active', cancel_at_period_end: false, customer: 'cus_1', metadata: { userId, plan } as Record<string, string>,
+      items: { data: [{ id: 'si_1', current_period_start: begin, current_period_end: begin + 30 * day }] },
     });
-    const header = await stripe.webhooks.generateTestHeaderStringAsync({ payload, secret: 'whsec_stub' });
-    const state = async () => (await db.query<Record<string, unknown>>('select plan, answers_left, stripe_customer_id, stripe_payment_method from users'))[0];
+    const subs: Record<string, ReturnType<typeof sub>> = { sub_1: sub('sub_1', 'mini') };
+    const mock = (resource: object, method: string, run: (...args: any[]) => unknown) =>
+      vi.spyOn(Object.getPrototypeOf(resource), method).mockImplementation((async (...args: unknown[]) => run(...args)) as never);
+    mock(stripe.subscriptions, 'retrieve', (id: string) => structuredClone(subs[id]));
+    const update = mock(stripe.subscriptions, 'update', (id: string, change: { metadata?: Record<string, string> }) => Object.assign(subs[id]!, change.metadata && { metadata: change.metadata }));
+    const cancel = mock(stripe.subscriptions, 'cancel', (id: string) => { subs[id]!.status = 'canceled'; });
+    mock(stripe.products, 'create', () => ({ id: 'prod_1' }));
+    const checkout = mock(stripe.checkout.sessions, 'create', () => ({ url: 'https://checkout.stripe.example/x' }));
+    const send = async (type: string, object: object, signature?: string) => {
+      const payload = JSON.stringify({ id: 'evt', object: 'event', type, data: { object } });
+      await billing.handleWebhook(payload, signature ?? await stripe.webhooks.generateTestHeaderStringAsync({ payload, secret: 'whsec_stub' }));
+    };
+    const paid = (metadata: Record<string, string>, more: object) => send('checkout.session.completed', { id: 'cs', payment_status: 'paid', metadata: { userId, ...metadata }, ...more });
 
-    await expect(billing.handleWebhook(payload, 't=1,v1=forkert')).rejects.toThrow('Invalid signature');
-    expect(await state()).toMatchObject({ plan: 'gratis', answers_left: 0 });
-    await billing.handleWebhook(payload, header);
-    await billing.handleWebhook(payload, header);
-    expect(await state()).toEqual({ plan: 'pakke', answers_left: 5_000, stripe_customer_id: 'cus_1', stripe_payment_method: 'pm_1' });
+    // The first payment. Only a signed event counts, and it may come twice.
+    await billing.choosePlan(await user(), 'mini', '/app/kom-i-gang');
+    expect(checkout.mock.calls[0]![0]).toMatchObject({ mode: 'subscription', line_items: [{ price_data: { unit_amount: 3_900, recurring: { interval: 'month' } } }], subscription_data: { metadata: { plan: 'mini' } } });
+    await expect(send('customer.subscription.created', { id: 'sub_1' }, 't=1,v1=forkert')).rejects.toThrow('Invalid signature');
+    expect(await state()).toEqual(['gratis', 0, 0]);
+    subs.sub_1!.status = 'incomplete';
+    await send('customer.subscription.created', { id: 'sub_1' });
+    expect(await state()).toEqual(['gratis', 0, 0]);
+    subs.sub_1!.status = 'active';
+    await paid({ kind: 'plan' }, { subscription: 'sub_1' });
+    await send('customer.subscription.updated', { id: 'sub_1' });
+    expect(await state()).toEqual(['mini', 1_000, 1_000]);
 
-    // Automatic top-up charges the saved card, and a refused card changes nothing.
-    const create = vi.spyOn(intents as any, 'create').mockImplementation((async () => ({ id: 'pi_2', status: 'succeeded', amount: 4_900 })) as never);
-    const payer = { id: user!.id, email: 'a@x.example', stripe_customer_id: 'cus_1', stripe_payment_method: 'pm_1' };
-    expect(await billing.refill(payer, 'lille')).toBe(true);
-    expect(create.mock.calls[0]![0]).toMatchObject({ amount: 4_900, customer: 'cus_1', payment_method: 'pm_1', off_session: true, confirm: true });
-    expect(await state()).toMatchObject({ answers_left: 6_000 });
-    create.mockImplementation((async () => { throw new Error('authentication_required'); }) as never);
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    expect(await billing.refill(payer, 'lille')).toBe(false);
-    expect(await billing.refill({ ...payer, stripe_payment_method: null }, 'lille')).toBe(false);
-    expect(await state()).toMatchObject({ answers_left: 6_000 });
+    // Running out after 20 of 30 days: 500 for 20 kr., counted once. The same event again doesn't refill.
+    await expect(billing.topUp(await user())).rejects.toThrow(/rigeligt/);
+    await db.query('update users set answers_left = 0, answers_empty_at = now()');
+    await billing.topUp(await user());
+    expect(checkout.mock.lastCall![0]).toMatchObject({ mode: 'payment', customer: 'cus_1', line_items: [{ price_data: { unit_amount: 2_000 } }], metadata: { kind: 'topup', answers: '500' } });
+    for (let i = 0; i < 2; i++) await paid({ kind: 'topup', answers: '500' }, { payment_intent: 'pi_1', amount_total: 2_000 });
+    await send('customer.subscription.updated', { id: 'sub_1' });
+    expect(await state()).toEqual(['mini', 500, 1_500]);
+
+    // Up at once for the difference. Next month costs more, and nothing else is charged now.
+    await billing.choosePlan(await user(), 'lille', '/app/abonnement');
+    const { metadata } = checkout.mock.lastCall![0] as { metadata: Record<string, string> };
+    expect(checkout.mock.lastCall![0]).toMatchObject({ mode: 'payment', line_items: [{ price_data: { unit_amount: 4_000 } }] });
+    await paid(metadata, { payment_intent: 'pi_2', amount_total: 4_000 });
+    expect(await state()).toEqual(['lille', 2_500, 3_500]);
+    expect(update.mock.lastCall![1]).toMatchObject({ proration_behavior: 'none', metadata: { plan: 'lille' }, items: [{ id: 'si_1', price_data: { unit_amount: 7_900 } }] });
+
+    // Down next month. A late repeat of the upgrade must not undo it.
+    await billing.choosePlan(await user(), 'mini', '/app/abonnement');
+    await paid(metadata, { payment_intent: 'pi_2', amount_total: 4_000 });
+    expect([subs.sub_1!.metadata.plan, (await user()).next_plan, ...(await state())]).toEqual(['mini', 'mini', 'lille', 2_500, 3_500]);
+
+    // The new month comes only when it is paid for, and nothing is carried on.
+    begin += 30 * day;
+    subs.sub_1 = { ...sub('sub_1', 'mini'), status: 'past_due' };
+    await send('customer.subscription.updated', { id: 'sub_1' });
+    expect(await state()).toEqual(['lille', 2_500, 3_500]);
+    subs.sub_1.status = 'active';
+    await send('customer.subscription.updated', { id: 'sub_1' });
+    expect([...(await state()), (await user()).next_plan]).toEqual(['mini', 1_000, 1_000, null]);
+
+    // Paid in a second tab: the first subscription is stopped, and its last event changes nothing.
+    subs.sub_2 = sub('sub_2', 'stor');
+    await paid({ kind: 'plan' }, { subscription: 'sub_2' });
+    expect(cancel).toHaveBeenCalledWith('sub_1');
+    await send('customer.subscription.deleted', { id: 'sub_1' });
+    expect(await state()).toEqual(['stor', 20_000, 20_000]);
+
+    await billing.end(await user());
+    await send('customer.subscription.deleted', { id: 'sub_2' });
+    expect(await state()).toEqual(['gratis', 0, 0]);
+    vi.restoreAllMocks();
   });
 });

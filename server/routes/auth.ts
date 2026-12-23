@@ -1,12 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { PACKS } from '../../shared/plans.ts';
 import type { Me } from '../../shared/types.ts';
 import { DUMMY_HASH, hashPassword, verifyPassword } from '../auth/password.ts';
 import { currentUser, endSession, hashToken, startSession, type User } from '../auth/session.ts';
-import { answersPerMonth } from '../billing/usage.ts';
-import { aiAnswersUsed } from '../chat/chat.ts';
+import { toMonth } from '../billing/billing.ts';
 import { config } from '../config.ts';
 import type { Services } from '../services.ts';
 import { background } from '../lib/background.ts';
@@ -22,41 +20,36 @@ const credentials = z.object({
 });
 const login = z.object({ email: emailField, password: z.string({ error: 'Skriv din adgangskode.' }).min(1, 'Skriv din adgangskode.').max(200) });
 
-/** Settings the owner changes in the setup guide and on the pack page. Leave a field out to keep it. */
+/** Settings the owner changes in the setup guide and on the plan page. Leave a field out to keep it. */
 const settingsBody = z.object({
   usageMails: z.boolean().optional(),
   whenEmpty: z.enum(['knapper', 'skjul']).optional(),
-  /** null turns automatic top-up off. */
-  autoRefill: z.enum(Object.keys(PACKS) as [keyof typeof PACKS]).nullable().optional(),
   setupDone: z.boolean().optional(),
 });
 
-async function toMe(services: Services, user: User): Promise<Me> {
+function toMe(user: User): Me {
   return {
     id: user.id,
     email: user.email,
     isTest: user.is_test,
-    tier: user.plan,
-    answersLeft: user.answers_left,
-    answersFilled: user.answers_filled,
-    autoRefill: user.auto_refill,
+    ...toMonth(user),
+    cancelled: user.cancel_at_period_end,
+    nextPlan: user.next_plan,
     whenEmpty: user.when_empty,
     usageMails: user.usage_mails,
     setupDone: user.setup_done,
-    cardSaved: Boolean(user.stripe_payment_method),
-    usage: { thisMonth: await aiAnswersUsed(services.db, user.id), perMonth: await answersPerMonth(services.db, user.id) },
   };
 }
 
 export function authRoutes(services: Services) {
-  const { db, mailer } = services;
+  const { db, mailer, billing } = services;
   const perIp = new RateLimiter(db, 'auth-ip', 20, 15 * 60_000);
   const perAccount = new RateLimiter(db, 'auth-account', 8, 15 * 60_000);
   const app = new Hono();
 
   app.get('/me', async (c) => {
     const user = await currentUser(c, db);
-    return c.json({ me: user && (await toMe(services, user)) });
+    return c.json({ me: user && toMe(user) });
   });
 
   app.post('/auth/signup', async (c) => {
@@ -138,17 +131,19 @@ export function authRoutes(services: Services) {
     const s = await readBody(c, settingsBody);
     await db.query(
       `update users set usage_mails = coalesce($2, usage_mails), when_empty = coalesce($3, when_empty),
-              auto_refill = case when $4::boolean then $5 else auto_refill end, setup_done = coalesce($6, setup_done)
+              setup_done = coalesce($4, setup_done)
        where id = $1`,
-      [user.id, s.usageMails ?? null, s.whenEmpty ?? null, s.autoRefill !== undefined, s.autoRefill ?? null, s.setupDone ?? null],
+      [user.id, s.usageMails ?? null, s.whenEmpty ?? null, s.setupDone ?? null],
     );
     refreshWidgets(user.id);
-    return c.json({ me: await toMe(services, (await currentUser(c, db))!) });
+    return c.json({ me: toMe((await currentUser(c, db))!) });
   });
 
   app.delete('/me', async (c) => {
     const user = await currentUser(c, db);
     if (!user) throw new UserError('Du skal logge ind først.', 401);
+    // First, so nobody is charged for an account that is gone.
+    await billing.end(user);
     await db.query('delete from users where id = $1', [user.id]);
     refreshWidgets(user.id);
     await endSession(c, db);

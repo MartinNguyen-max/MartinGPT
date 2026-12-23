@@ -77,7 +77,7 @@ beforeAll(async () => {
   await vi.waitFor(async () => expect((await anna.call<{ bot: Bot }>(`/bots/${bot.id}`)).data.bot.status).toBe('ready'), { timeout: 60_000, interval: 300 });
   bot = (await anna.call<{ bot: Bot }>(`/bots/${bot.id}`)).data.bot;
   // Visitors only get AI while the owner has bought answers.
-  await db.query(`update users set plan = 'pakke', answers_left = 1000, answers_filled = 1000 where email = 'anna@x.example'`);
+  await db.query(`update users set plan = 'mini', answers_left = 1000, answers_filled = 1000, period_start = now() - interval '20 days', period_end = now() + interval '10 days' where email = 'anna@x.example'`);
 });
 
 // All apps share the limits in the database, so each test starts with none used.
@@ -159,7 +159,7 @@ describe('bots', () => {
   it('holds the free version to one site', async () => {
     await db.query(`update users set plan = 'gratis' where email = 'anna@x.example'`);
     expect((await anna.call('/bots', 'POST', { url: 'to.example' })).data.error).toMatch(/gratis version dækker én/);
-    await db.query(`update users set plan = 'pakke' where email = 'anna@x.example'`);
+    await db.query(`update users set plan = 'mini' where email = 'anna@x.example'`);
   });
 });
 
@@ -211,7 +211,7 @@ describe('chat', () => {
     // Free answers are not counted as bought ones.
     const [after] = await db.query<{ ai_answers: number }>(`select coalesce(sum(ai_answers), 0)::int as ai_answers from usage`);
     expect(after!.ai_answers).toBe(before!.ai_answers);
-    await db.query(`update users set plan = 'pakke', answers_left = 1000 where email = 'anna@x.example'`);
+    await db.query(`update users set plan = 'mini', answers_left = 1000 where email = 'anna@x.example'`);
     await ask(bot.siteKey, 'Hvad koster et herreklip?');
     expect(answeredBy).toBe('claude');
   });
@@ -330,46 +330,59 @@ describe('leads, statistics and deletion', () => {
     expect(stats.perDay).toHaveLength(14);
     expect(stats.unanswered.map((u) => u.question)).toContain('Sælger I cykler?');
   });
-  it('sells packs that add up and never expire', async () => {
+  it('sells monthly plans: up at once for the difference, down from next month', async () => {
     const me = async () => (await bo.call<{ me: Me }>('/me')).data.me;
+    const url = async (path: string, body: object) => (await bo.call<{ url: string }>(path, 'POST', body)).data.url;
     expect(await me()).toMatchObject({ tier: 'gratis', answersLeft: 0, setupDone: false });
-    expect((await bo.call('/billing/buy', 'POST', { pack: 'kæmpe' })).data.error).toMatch(/pakke/);
-    const { url } = (await bo.call<{ url: string }>('/billing/buy', 'POST', { pack: 'mellem', returnTo: '/app/kom-i-gang' })).data;
-    expect(url).toBe('/betaling?pakke=mellem&tilbage=%2Fapp%2Fkom-i-gang');
-    await bo.call('/billing/confirm-test', 'POST', { pack: 'mellem' });
-    expect(await me()).toMatchObject({ tier: 'pakke', answersLeft: 5_000, answersFilled: 5_000 });
-    await bo.call('/billing/confirm-test', 'POST', { pack: 'lille' });
-    expect(await me()).toMatchObject({ answersLeft: 6_000, answersFilled: 6_000 });
-    expect(await db.query("select pack, amount_ore from packs p join users u on u.id = p.user_id where u.email = 'bo@x.example' order by p.created_at"))
-      .toEqual([{ pack: 'mellem', amount_ore: 19_900 }, { pack: 'lille', amount_ore: 4_900 }]);
+    expect((await bo.call('/billing/plan', 'POST', { plan: 'kæmpe' })).data.error).toMatch(/plan/);
+    expect((await bo.call('/billing/topup', 'POST', {})).status).toBe(400);
+    expect((await bo.call('/billing/cancel', 'POST', {})).status).toBe(400);
+    expect(await url('/billing/plan', { plan: 'lille', returnTo: '/app/kom-i-gang' })).toBe('/betaling?plan=lille&tilbage=%2Fapp%2Fkom-i-gang');
+    await bo.call('/billing/confirm-test', 'POST', { plan: 'lille' });
+    expect(await me()).toMatchObject({ tier: 'lille', answersLeft: 3_000, answersFilled: 3_000 });
+    // Paying again gives nothing, and extra answers are only for those running low.
+    expect((await bo.call('/billing/confirm-test', 'POST', { plan: 'lille' })).status).toBe(400);
+    expect((await bo.call('/billing/confirm-test', 'POST', {})).status).toBe(400);
+    await bo.call('/billing/confirm-test', 'POST', { plan: 'mellem' });
+    expect(await me()).toMatchObject({ tier: 'mellem', answersLeft: 8_000, answersFilled: 8_000 });
+    expect(await db.query("select p.kind, p.plan, p.answers, p.amount_ore from purchases p join users u on u.id = p.user_id where u.email = 'bo@x.example'"))
+      .toEqual([{ kind: 'upgrade', plan: 'mellem', answers: 5_000, amount_ore: 8_000 }]);
+    expect(await url('/billing/plan', { plan: 'mini' })).toBe('/app/abonnement?aendret=1');
+    expect(await me()).toMatchObject({ tier: 'mellem', nextPlan: 'mini' });
+    await url('/billing/plan', { plan: 'mellem' });
+    expect(await me()).toMatchObject({ tier: 'mellem', nextPlan: null });
+    await bo.call('/billing/cancel', 'POST', {});
+    expect(await me()).toMatchObject({ tier: 'mellem', cancelled: true });
+    await bo.call('/billing/resume', 'POST', {});
+    expect(await me()).toMatchObject({ cancelled: false });
   });
   it('saves the settings from the setup guide', async () => {
     const me = async () => (await bo.call<{ me: Me }>('/me')).data.me;
-    expect((await bo.call('/me', 'PATCH', { autoRefill: 'kæmpe' })).status).toBe(400);
-    await bo.call('/me', 'PATCH', { autoRefill: 'stor', whenEmpty: 'skjul' });
-    expect(await me()).toMatchObject({ autoRefill: 'stor', whenEmpty: 'skjul', usageMails: true, setupDone: false });
-    await bo.call('/me', 'PATCH', { autoRefill: null, setupDone: true });
-    expect(await me()).toMatchObject({ autoRefill: null, whenEmpty: 'skjul', setupDone: true });
+    expect((await bo.call('/me', 'PATCH', { whenEmpty: 'kæmpe' })).status).toBe(400);
+    await bo.call('/me', 'PATCH', { whenEmpty: 'skjul' });
+    expect(await me()).toMatchObject({ whenEmpty: 'skjul', usageMails: true, setupDone: false });
+    await bo.call('/me', 'PATCH', { setupDone: true });
+    expect(await me()).toMatchObject({ whenEmpty: 'skjul', setupDone: true });
   });
   it('mails at 80 % and when the answers run out, and hides the chat if the owner wants', async () => {
     const send = vi.spyOn(services.mailer, 'send');
     const subjects = () => send.mock.calls.map(([mail]) => mail.subject);
-    const setLeft = (n: number) => db.query(`update users set answers_left = $1, answers_filled = 1000 where email = 'anna@x.example'`, [n]);
+    const setLeft = (n: number) => db.query(`update users set answers_left = $1, answers_filled = 1000, answers_empty_at = null where email = 'anna@x.example'`, [n]);
     const widget = async (origin: string) => (await app.request(`/api/widget/${bot.siteKey}`, { headers: { origin } })).json() as Promise<{ mode: string; hidden?: boolean }>;
     reply = 'Et herreklip koster 320 kr.';
     const question = () => ask(bot.siteKey, 'Hvad koster et herreklip?');
 
     await setLeft(201);
     await question();
-    await vi.waitFor(() => expect(subjects()).toEqual(['Du har brugt 80 % af dine AI-svar']));
+    await vi.waitFor(() => expect(subjects()).toEqual(['Du har brugt 80 % af månedens AI-svar']));
     expect(send.mock.calls[0]![0]).toMatchObject({ to: 'anna@x.example' });
     expect(send.mock.calls[0]![0].text).toMatch(/200 AI-svar tilbage/);
-    expect(send.mock.calls[0]![0].text).toMatch(/Mellem: 5\.000 svar for 199 kr/);
+    expect(send.mock.calls[0]![0].text).toMatch(/Skift til Lille, og få 2\.000 ekstra svar/);
     await question();
 
     await setLeft(1);
     await question();
-    await vi.waitFor(() => expect(subjects()).toEqual(['Du har brugt 80 % af dine AI-svar', 'Dine AI-svar er brugt']));
+    await vi.waitFor(() => expect(subjects()).toEqual(['Du har brugt 80 % af månedens AI-svar', 'Dine AI-svar er brugt']));
     // Used up: the free model answers instead, and the chat stays one you write in.
     await question();
     expect(answeredBy).toBe('local');
@@ -379,8 +392,10 @@ describe('leads, statistics and deletion', () => {
     expect(await widget('https://salon.example')).toMatchObject({ hidden: true });
     expect(await widget('http://localhost:8787')).not.toHaveProperty('hidden');
 
-    // A new pack brings the AI back, and the warnings start over; with mails off, none are sent.
-    await anna.call('/billing/confirm-test', 'POST', { pack: 'lille' });
+    // More answers bring the AI back, and the warnings start over; with mails off, none are sent.
+    expect((await anna.call<{ url: string }>('/billing/topup', 'POST', {})).data.url).toBe('/betaling?ekstra=1');
+    expect((await anna.call('/billing/confirm-test', 'POST', {})).status).toBe(200);
+    expect((await anna.call<{ me: Me }>('/me')).data.me).toMatchObject({ tier: 'mini', answersLeft: 500, answersFilled: 1_500, emptyAt: null });
     expect(await widget('https://salon.example')).toMatchObject({ mode: 'ai' });
     await anna.call('/me', 'PATCH', { usageMails: false, whenEmpty: 'knapper' });
     await setLeft(1);
@@ -390,26 +405,13 @@ describe('leads, statistics and deletion', () => {
     await anna.call('/me', 'PATCH', { usageMails: true });
     send.mockRestore();
   });
-  it('tops up automatically at 90 % and always sends a receipt', async () => {
-    const send = vi.spyOn(services.mailer, 'send');
-    await anna.call('/me', 'PATCH', { autoRefill: 'lille', usageMails: false });
-    await db.query(`update users set answers_left = 101, answers_filled = 1000 where email = 'anna@x.example'`);
-    reply = 'Et herreklip koster 320 kr.';
-    await ask(bot.siteKey, 'Hvad koster et herreklip?');
-    await vi.waitFor(async () => expect((await anna.call<{ me: Me }>('/me')).data.me).toMatchObject({ answersLeft: 1_100, answersFilled: 1_100 }));
-    await vi.waitFor(() => expect(send.mock.calls.map(([mail]) => mail.subject)).toEqual(['Vi har fyldt op med 1.000 AI-svar']));
-    expect(await db.query("select automatic from packs p join users u on u.id = p.user_id where u.email = 'anna@x.example' order by p.created_at desc limit 1"))
-      .toEqual([{ automatic: true }]);
-    await anna.call('/me', 'PATCH', { autoRefill: null, usageMails: true });
-    send.mockRestore();
-  });
   it('deletes everything with the account', async () => {
     const { id } = (await anna.call<{ me: Me }>('/me')).data.me;
     expect((await anna.call('/me', 'DELETE')).status).toBe(200);
     for (const table of ['bots', 'chunks', 'pages', 'faqs', 'conversations', 'messages', 'leads']) {
       expect(await db.query(`select 1 from ${table}`), table).toHaveLength(0);
     }
-    for (const table of ['usage', 'packs', 'usage_notices']) {
+    for (const table of ['usage', 'purchases', 'usage_notices']) {
       expect(await db.query(`select 1 from ${table} where user_id = $1`, [id]), table).toHaveLength(0);
     }
   });
