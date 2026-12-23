@@ -143,4 +143,4 @@ Vi er så billige, fordi vi bruger en billig model, sender kun de relevante dele
 
 ## Den gratis version
 
-Den gratis version og prøven på forsiden svarer med en lille lokal AI (Qwen), der kører på vores egen server. Den koster ikke noget pr. svar, kun serverens strøm og processor. Den er langsommere og svarer enklere end Claude Haiku, og det er netop grunden til at købe en pakke. Når en pakkes svar er brugt, skifter chatten til den gratis AI, med mindre ejeren har valgt at skjule den.
+Den gratis version og prøven på forsiden svarer med en åben AI-model hos Cloudflare. Den er gratis op til 10.000 neurons i døgnet, cirka 400 svar for alle kunder tilsammen (overslag). Derefter viser chatten knapper. Med en pakke svarer Claude Haiku i stedet, og den er ikke bundet af den gratis kvote. Når en pakkes svar er brugt, skifter chatten til den gratis AI, med mindre ejeren har valgt at skjule den.

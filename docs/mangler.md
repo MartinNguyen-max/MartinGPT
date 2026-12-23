@@ -1,6 +1,6 @@
 # Det mangler, før siden kan åbnes for rigtige kunder
 
-Opdateret 20. december 2026.
+Opdateret 23. december 2026.
 
 ## Kontakt
 
@@ -21,6 +21,10 @@ Opdateret 20. december 2026.
 
 ## Drift
 
-- **Den gratis AI (Qwen) på serveren.** Den gratis version og prøven på forsiden svarer med den lokale model i `models/` (`npm run setup` henter den). Mangler den, får de knapper i stedet. Den kører på serverens processor og svarer på ét spørgsmål ad gangen, så mange gratis brugere på én gang giver kø. Hold øje med det, og overvej en større server eller en grænse pr. dag, hvis der kommer mange.
+- **Vercel Pro, før du sælger.** Den gratis plan må kun bruges privat og ikke-kommercielt.
+- **Mål den gratis AI på dansk** med din Cloudflare-nøgle. Se trin 3 i `docs/deployment.md`.
+- **Bekræftelse af email,** før `SIGNUPS_OPEN` bliver stående på `true`.
 
-- **Chrome eller Chromium på serveren.** Uden en browser kan botten ikke læse sider, der tegner deres tekst med JavaScript, og forhåndsvisningen af kundens forside bliver tom for de sider.
+- **Den gratis AI's kvote.** Cloudflare giver 10.000 neurons i døgnet, cirka 400 svar for alle kunder tilsammen. Derefter får de knapper resten af døgnet.
+
+- **Sider, der tegner deres tekst med JavaScript.** På Vercel er der ingen Chrome, så de kan ikke læses, og forhåndsvisningen kan blive tom.

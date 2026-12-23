@@ -2,7 +2,7 @@
 
 En dansk chatbot til små virksomheders hjemmesider. Du skriver en webadresse, og botten læser siden. Den findes i to udgaver:
 
-- **Knap-bot** (gratis-planen): kunden trykker sig frem gennem emner fra hjemmesiden og kan ikke skrive frit. Ingen AI, ingen udgift, og den kan ikke sige noget, der ikke står på siden (`server/rag/menu.ts`).
+- **Gratis**: en åben AI-model hos Cloudflare svarer ud fra siden. Når dagens gratis kvote er brugt, skifter chatten til knapper, hvor kunden trykker sig frem gennem emner fra hjemmesiden (`server/rag/menu.ts`).
 - **AI-chat** (pakkerne Lille, Mellem og Stor): ejeren køber AI-svar på forhånd, og de udløber ikke. Kunden skriver, og en AI svarer ud fra siden. Kender den ikke svaret, siger den det og tilbyder kunden at skrive en besked. Kan AI'en ikke svare (ingen model, svarene brugt, model nede), skifter chatten til knapperne i stedet for at gætte. Ejeren kan i stedet vælge at skjule chatten, når svarene er brugt.
 
 Priserne og CVR-teksten er pladsholdere.
@@ -22,13 +22,21 @@ Klik på **Testlogin** øverst på forsiden for at se hele siden som kunde. På 
 
 Under udvikling: `npm run dev` og åbn http://localhost:5173.
 
+## Sæt den live
+
+Se `docs/deployment.md`: Vercel, Supabase og Cloudflare trin for trin.
+
 ## Det skal du selv sætte op
 
 Kopiér `.env.example` til `.env`. Intet af det er nødvendigt for at prøve siden på din egen computer.
 
 | Hvad | Hvordan | Uden det |
 |---|---|---|
-| Claude (bedre og hurtigere svar) | `ANTHROPIC_API_KEY` | Den gratis model på serveren bruges |
+| Den gratis AI og søgningen | `CLOUDFLARE_ACCOUNT_ID` og `CLOUDFLARE_API_TOKEN` | De lokale modeller bruges, hvis de er hentet |
+| Claude (bedre svar til købte svar) | `ANTHROPIC_API_KEY` | Den gratis AI svarer på alt |
+| Loft over AI | `AI_DAILY_CALLS` og `AI_DAILY_USD` | 2.000 kald og 0,50 dollar i døgnet for alle tilsammen |
+| Nye konti | `SIGNUPS_OPEN=true` | Lukket i drift |
+| Natligt job | `CRON_SECRET`, og kald `/api/cron/maintenance` én gang i døgnet. Vercel gør det selv | Kører kun, når serveren starter |
 | Supabase (database) | `DATABASE_URL` fra Connect, Transaction pooler. Tabellerne oprettes af sig selv | Databasen ligger i `data/` |
 | Stripe (betaling) | `STRIPE_SECRET_KEY`. Webhook til `/api/billing/webhook` med `checkout.session.completed` (køb af pakker) og `payment_intent.succeeded` (automatisk optankning, som banken godkendte bagefter), og `STRIPE_WEBHOOK_SECRET` | Testbetaling uden penge |
 | Mail | `SMTP_URL` og `MAIL_FROM` | Mails skrives i serverens log |
@@ -40,13 +48,14 @@ Før du tager imod betaling: få CVR, udfyld oplysningerne, og få gennemgået t
 
 ## Sådan finder botten svar
 
-1. **Læser siden** (`server/crawl`): robots.txt respekteres, private netværksadresser er spærret, og sider, der kræver JavaScript, åbnes i Chrome.
-2. **Søger** (`server/rag/retrieve.ts`): ordsøgning på dansk og betydningssøgning sammen. Søgemodellen kører lokalt.
-3. **Svarer** (`server/rag/answer.ts`) med en af tre motorer:
+1. **Læser siden** (`server/crawl`): robots.txt respekteres, private netværksadresser er spærret, og sider, der kræver JavaScript, åbnes i Chrome, hvis den findes. Køen ligger i databasen, så en afbrudt læsning tages op igen.
+2. **Søger** (`server/rag/retrieve.ts`): ordsøgning på dansk og betydningssøgning sammen. Søgemodellen er `bge-m3` hos Cloudflare eller `multilingual-e5-small` lokalt.
+3. **Svarer** (`server/rag/answer.ts`) med en af fire motorer:
    - `claude` får hele siden med, når den er under 40.000 tegn.
-   - `local` er Qwen3.5 2B på serverens egen processor. Den er gratis, men langsommere, svarer én kunde ad gangen og bruger ca. 1,5 GB hukommelse.
+   - `cloudflare` er Gemma 4 26B hos Cloudflare. Den bruges i den gratis version og får de seks bedste afsnit.
+   - `local` er Qwen3.5 2B på din egen processor. Den bruges kun uden Cloudflare. Den er gratis, men langsommere, svarer én kunde ad gangen og bruger ca. 1,5 GB hukommelse.
    - `extract` citerer siden uden sprogmodel. Den bruges kun i målingerne; kunderne får knap-botten i stedet.
-4. **Tjekker svaret** (`guard.ts`, `claims.ts`), før kunden ser det: tal, links, mails og åbningstider skal passe med siden. Den lokale model må heller ikke love noget, siden ikke nævner.
+4. **Tjekker svaret** (`guard.ts`, `claims.ts`), før kunden ser det: tal, links, mails og åbningstider skal passe med siden. De åbne modeller må heller ikke love noget, siden ikke nævner.
 
 Modellen er ikke finjusteret. Det, der er trænet, er søgning, instruktioner og tjek, målt på testspørgsmålene i `eval/sites.ts`.
 
@@ -67,7 +76,9 @@ Seneste måling (17. december 2026), rigtige svar:
 | `local` | 29 af 30 | 33 af 37 | ca. 6-7 sekunder |
 | `extract` | 24 af 30 | 27 af 37 | under 1 sekund |
 
-Claude er ikke målt endnu.
+Claude og Cloudflare er ikke målt endnu, fordi der ikke var nøgler. Se trin 3 i `docs/deployment.md`.
+
+Søgemodellerne er målt 23. december 2026 med `extract`: begge gav 25 af 30 og 27 af 37. Alene fandt `bge-m3` det rigtige afsnit først i 20 af 20 dev-spørgsmål mod 14 af 20 for den lokale. På holdout var de lige med 23 af 26.
 
 Når du ændrer botten, så justér efter `dev`, og brug kun `holdout` som kontrol til sidst.
 
@@ -77,7 +88,7 @@ Nogle webhoteller (fx Simply.com med fejl 455) afviser automatiske besøg. Botte
 
 ## Ikke prøvet mod den rigtige tjeneste
 
-Claude og Stripe er kun testet mod efterligninger, og Supabase kun mod en lokal Postgres, fordi der ikke var nøgler. Mail er ikke prøvet med en rigtig mailserver. Lav et køb i Stripes testtilstand, før du åbner for betaling.
+Claude, Cloudflare og Stripe er kun testet mod efterligninger, Vercel-pakken er kun kørt lokalt, og Supabase kun mod en lokal Postgres, fordi der ikke var nøgler. Mail er ikke prøvet med en rigtig mailserver. Lav et køb i Stripes testtilstand, før du åbner for betaling.
 
 ## Det mangler
 
