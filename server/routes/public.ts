@@ -37,7 +37,7 @@ const demoBody = z.object({ url: z.string({ error: 'Skriv en webadresse.' }).tri
 
 /** Endpoints for visitors: the widget on customers' sites and the demo on the landing page. */
 export function publicRoutes(services: Services) {
-  const { db, indexer, llm, freeLlm, billing, mailer } = services;
+  const { db, indexer, llm, freeLlm, embedder, billing, mailer } = services;
   const app = new Hono();
   const visitorMinute = new RateLimiter(db, 'visitorMinute', 12, 60_000);
   const visitorDay = new RateLimiter(db, 'visitorDay', 150, 24 * 3_600_000);
@@ -90,7 +90,7 @@ export function publicRoutes(services: Services) {
       const send = (event: ChatEvent) => stream.writeSSE({ data: JSON.stringify(event) });
       try {
         const onPaidAnswer = (userId: string) => background(afterAnswer(services, userId), 'Usage check');
-        for await (const event of chat({ ...body, db, llm, freeLlm, bot, source, signal: abort.signal, onPaidAnswer })) await send(event);
+        for await (const event of chat({ ...body, db, llm, freeLlm, embedder, bot, source, signal: abort.signal, onPaidAnswer })) await send(event);
       } catch (error) {
         if (abort.signal.aborted) return;
         if (!(error instanceof UserError)) console.error('Chat failed', error);

@@ -4,7 +4,7 @@ import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync 
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { config } from '../server/config.ts';
-import { embedQuery } from '../server/rag/embed.ts';
+import { LocalEmbedder } from '../server/rag/embed.ts';
 import { LocalLlm } from '../server/rag/llm/local.ts';
 
 const MODEL_URL = 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf';
@@ -37,5 +37,5 @@ const hash = createHash('sha256');
 await pipeline(createReadStream(target), hash);
 console.info(`SHA-256: ${hash.digest('hex')}`);
 
-await embedQuery('klar');
+await new LocalEmbedder().query('klar');
 console.info('Søgemodellen er klar. Start med "npm run build" og "npm start".');

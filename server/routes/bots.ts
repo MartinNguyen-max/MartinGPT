@@ -33,7 +33,7 @@ const replyBody = z.object({ text: z.string({ error: 'Skriv et svar.' }).trim().
 const MAX_FAQS = 200;
 const LEAD_COLUMNS = `id, email, message, handled, created_at as "createdAt", conversation_id as "conversationId", reply, replied_at as "repliedAt"`;
 
-export function botRoutes({ db, indexer, mailer }: Services) {
+export function botRoutes({ db, indexer, embedder, mailer }: Services) {
   const app = new Hono<AuthEnv>();
   app.use('*', requireUser(db));
 
@@ -89,7 +89,7 @@ export function botRoutes({ db, indexer, mailer }: Services) {
     const body = await readBody(c, faqBody);
     const [row] = await db.query<{ count: number }>('select count(*)::int as count from faqs where bot_id = $1', [bot.id]);
     if (row!.count >= MAX_FAQS) throw new UserError(`Du kan have ${MAX_FAQS} egne svar pr. bot.`);
-    const id = await saveFaq(db, bot.id, body);
+    const id = await saveFaq(db, embedder, bot.id, body);
     await menuChanged(db, bot.id);
     return c.json({ id }, 201);
   });
@@ -98,7 +98,7 @@ export function botRoutes({ db, indexer, mailer }: Services) {
     const bot = await ownedBot(db, c.var.user.id, c.req.param('id'));
     const id = c.req.param('faqId');
     if (!isUuid(id)) throw new UserError('Svaret findes ikke længere.', 404);
-    await saveFaq(db, bot.id, { id, ...(await readBody(c, faqBody)) });
+    await saveFaq(db, embedder, bot.id, { id, ...(await readBody(c, faqBody)) });
     await menuChanged(db, bot.id);
     return c.json({ ok: true });
   });

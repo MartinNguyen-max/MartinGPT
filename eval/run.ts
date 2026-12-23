@@ -14,6 +14,7 @@ import { Indexer } from '../server/bots/indexer.ts';
 import type { SafeFetch } from '../server/crawl/safe-fetch.ts';
 import { openPglite } from '../server/db/client.ts';
 import { answer } from '../server/rag/answer.ts';
+import { createEmbedder } from '../server/rag/embed.ts';
 import { createLlm } from '../server/rag/llm/index.ts';
 import { retrieve } from '../server/rag/retrieve.ts';
 import { SITES, type Case } from './sites.ts';
@@ -31,7 +32,9 @@ const { values } = parseArgs({
 
 const sites = SITES.filter((s) => (values.site ? s.id === values.site : s.split === values.split));
 const db = await openPglite();
+const embedder = createEmbedder();
 const llm = values.search ? null : createLlm();
+console.log(`embeddings: ${embedder.model}`);
 console.log(`engine: ${values.search ? 'search only' : (llm?.name ?? 'extract')}, sites: ${sites.map((s) => s.id).join(', ')}`);
 
 const pages = new Map<string, string>(SITES.flatMap((s) => Object.entries(s.pages).map(([path, html]) => [`https://${s.id}.example${path}`, html] as const)));
@@ -39,7 +42,7 @@ const fetchFixture: SafeFetch = async (url) => {
   const html = pages.get(url) ?? pages.get(url.replace(/\/$/, ''));
   return { url, status: html ? 200 : 404, contentType: 'text/html; charset=utf-8', headers: {}, body: Buffer.from(html ?? '') };
 };
-const indexer = new Indexer(db, fetchFixture);
+const indexer = new Indexer(db, fetchFixture, embedder);
 
 type Verdict = 'pass' | 'wrong' | 'unsafe' | 'declined';
 
@@ -69,7 +72,7 @@ for (const site of sites) {
     if (values.search) {
       if (!test.expect || test.mayDecline) continue;
       const previous = test.after?.at(-1)?.[0];
-      const hits = await retrieve(db, bot.id, previous ? `${previous} ${test.ask}` : test.ask, 4);
+      const hits = await retrieve(db, embedder, bot.id, previous ? `${previous} ${test.ask}` : test.ask, 4);
       const rank = hits.findIndex((h) => test.expect!.every((p) => p.test(h.content) || /ja|nej|ikke|lukket/.test(p.source)));
       tally[rank >= 0 ? 'pass' : 'wrong']++;
       console.log(`${rank >= 0 ? `ok #${rank + 1}` : 'MISS '}  ${test.ask}  [${hits.map((h) => `${h.similarity.toFixed(3)}/${h.overlap.toFixed(1)}`).join(' ')}]`);
@@ -81,7 +84,7 @@ for (const site of sites) {
     let text = '';
     let kind = '';
     for await (const event of answer({
-      db, llm, botId: bot.id, question: test.ask, history,
+      db, llm, embedder, botId: bot.id, question: test.ask, history,
       voice: { name: 'Maja', company: site.company, tone: 'venlig' },
       ...(values['no-full-context'] ? { fullContextChars: 0 } : {}),
     })) {

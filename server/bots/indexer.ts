@@ -6,10 +6,10 @@ import type { Db } from '../db/client.ts';
 import { background } from '../lib/background.ts';
 import { UserError } from '../lib/errors.ts';
 import { chunkPage, factsChunk, type Chunk } from '../rag/chunk.ts';
-import { embedPassages, toVector } from '../rag/embed.ts';
+import { toVector, type Embedder } from '../rag/embed.ts';
 import { suggestQuestions } from '../rag/suggest.ts';
 
-const EMBED_BATCH = 16;
+const EMBED_BATCH = 32;
 
 /** How long a site may go without news before another instance takes over. Longer than the slowest single step. */
 const LEASE_SECONDS = 120;
@@ -32,12 +32,14 @@ interface Job {
 export class Indexer {
   #db: Db;
   #fetch: SafeFetch;
+  #embedder: Embedder;
   #working: Promise<void> | undefined;
   #again = false;
 
-  constructor(db: Db, fetch: SafeFetch) {
+  constructor(db: Db, fetch: SafeFetch, embedder: Embedder) {
     this.#db = db;
     this.#fetch = fetch;
+    this.#embedder = embedder;
   }
 
   async pending(): Promise<number> {
@@ -135,12 +137,9 @@ export class Indexer {
       if (facts) chunks.unshift(facts);
       const unique = [...new Map(chunks.map((chunk) => [chunk.content, chunk])).values()];
 
-      const vectors: number[][] = [];
-      for (let i = 0; i < unique.length; i += EMBED_BATCH) {
-        report({ phase: 'indexing', found: unique.length, done: i });
-        vectors.push(...(await embedPassages(unique.slice(i, i + EMBED_BATCH).map(embedText))));
-      }
+      const vectors = await this.#embed(unique.map(embedText), (done) => report({ phase: 'indexing', found: unique.length, done }));
       await saving;
+      await this.#refreshFaqs(botId);
       await this.#save(botId, site, company, unique, vectors, firstTime, token);
     } catch (error) {
       await saving;
@@ -150,7 +149,33 @@ export class Indexer {
     }
   }
 
-  async #save(botId: string, site: CrawledSite, company: string, chunks: Chunk[], vectors: number[][], firstTime: boolean, token?: string) {
+  /** Without vectors the bot still works: buttons need none, and the search falls back to words. The maintenance tries again. */
+  async #embed(texts: string[], onProgress: (done: number) => void): Promise<(number[] | null)[]> {
+    const vectors: (number[] | null)[] = [];
+    try {
+      for (let i = 0; i < texts.length; i += EMBED_BATCH) {
+        onProgress(i);
+        vectors.push(...(await this.#embedder.passages(texts.slice(i, i + EMBED_BATCH))));
+      }
+    } catch (error) {
+      console.error('Saving the site without some of its vectors', error);
+    }
+    return texts.map((_, i) => vectors[i] ?? null);
+  }
+
+  /** The owner's own answers are not read again with the site, so after a change of model they are done here. */
+  async #refreshFaqs(botId: string): Promise<void> {
+    const old = await this.#db.query<{ id: string; content: string }>(
+      'select id, content from chunks where bot_id = $1 and faq_id is not null and embedding_model is distinct from $2',
+      [botId, this.#embedder.model],
+    );
+    const vectors = await this.#embed(old.map((chunk) => chunk.content), () => undefined);
+    for (const [i, vector] of vectors.entries()) {
+      if (vector) await this.#db.query('update chunks set embedding = $2::vector, embedding_model = $3 where id = $1', [old[i]!.id, toVector(vector), this.#embedder.model]);
+    }
+  }
+
+  async #save(botId: string, site: CrawledSite, company: string, chunks: Chunk[], vectors: (number[] | null)[], firstTime: boolean, token?: string) {
     await this.#db.transaction(async (tx) => {
       if (token && !(await tx.query('select 1 from index_jobs where bot_id = $1 and token = $2 for update', [botId, token])).length) {
         console.warn(`Another instance has taken over ${botId}`);
@@ -165,8 +190,8 @@ export class Indexer {
         ]);
       }
       for (const [i, chunk] of chunks.entries()) {
-        await tx.query('insert into chunks (bot_id, url, title, content, embedding, position) values ($1, $2, $3, $4, $5::vector, $6)', [
-          botId, chunk.url, chunk.title, chunk.content, toVector(vectors[i]!), i,
+        await tx.query('insert into chunks (bot_id, url, title, content, embedding, embedding_model, position) values ($1, $2, $3, $4, $5::vector, $6, $7)', [
+          botId, chunk.url, chunk.title, chunk.content, vectors[i] ? toVector(vectors[i]) : null, vectors[i] ? this.#embedder.model : null, i,
         ]);
       }
       await tx.query(
@@ -186,9 +211,12 @@ export class Indexer {
 
 export const embedText = (chunk: Pick<Chunk, 'title' | 'content'>) => `${chunk.title}\n${chunk.content}`;
 
-export async function saveFaq(db: Db, botId: string, faq: { id?: string; question: string; answer: string }): Promise<string> {
+export async function saveFaq(db: Db, embedder: Embedder, botId: string, faq: { id?: string; question: string; answer: string }): Promise<string> {
   const content = `## ${faq.question}\n${faq.answer}`;
-  const [vector] = await embedPassages([content]);
+  const [vector] = await embedder.passages([content]).catch((error: unknown) => {
+    console.error('Saving an answer without its vector', error);
+    return [];
+  });
   return db.transaction(async (tx) => {
     let id = faq.id;
     if (id) {
@@ -204,8 +232,8 @@ export async function saveFaq(db: Db, botId: string, faq: { id?: string; questio
       id = row!.id;
     }
     await tx.query(
-      `insert into chunks (bot_id, faq_id, url, title, content, embedding) values ($1, $2, '', $3, $4, $5::vector)`,
-      [botId, id, faq.question, content, toVector(vector!)],
+      `insert into chunks (bot_id, faq_id, url, title, content, embedding, embedding_model) values ($1, $2, '', $3, $4, $5::vector, $6)`,
+      [botId, id, faq.question, content, vector ? toVector(vector) : null, vector ? embedder.model : null],
     );
     return id;
   });

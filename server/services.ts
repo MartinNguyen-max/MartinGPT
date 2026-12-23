@@ -3,6 +3,7 @@ import { Indexer } from './bots/indexer.ts';
 import type { SafeFetch } from './crawl/safe-fetch.ts';
 import type { Db } from './db/client.ts';
 import { createMailer, type Mailer } from './lib/mail.ts';
+import { createEmbedder, type Embedder } from './rag/embed.ts';
 import type { Llm } from './rag/llm/types.ts';
 
 export interface Services {
@@ -12,17 +13,19 @@ export interface Services {
   llm: Llm | null;
   /** Answers for the free version and the landing page demo: Cloudflare or the local model, or null for buttons. */
   freeLlm: Llm | null;
+  embedder: Embedder;
   billing: StripeBilling | TestBilling;
   mailer: Mailer;
   /** Fetches customers' pages without reaching our own network. */
   fetch: SafeFetch;
 }
 
-export const createServices = (db: Db, llm: Llm | null, fetch: SafeFetch, freeLlm: Llm | null = null): Services => ({
+export const createServices = (db: Db, llm: Llm | null, fetch: SafeFetch, freeLlm: Llm | null = null, embedder = createEmbedder()): Services => ({
   db,
   llm,
   freeLlm,
-  indexer: new Indexer(db, fetch),
+  embedder,
+  indexer: new Indexer(db, fetch, embedder),
   billing: createBilling(db),
   mailer: createMailer(),
   fetch,

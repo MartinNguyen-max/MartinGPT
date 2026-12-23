@@ -1,6 +1,7 @@
 import type { AnswerKind, Source } from '../../shared/types.ts';
 import type { Db } from '../db/client.ts';
 import { contradictsHours, fixPolarity, glossWeekdays, topicWeight, topicWords, unfoundedClaim } from './claims.ts';
+import type { Embedder } from './embed.ts';
 import { Guard, SentenceBuffer } from './guard.ts';
 import { danish, expandQuery, keywords, looksEnglish, words } from './language.ts';
 import type { Llm, Turn } from './llm/types.ts';
@@ -18,6 +19,7 @@ export type AnswerEvent =
 export interface AnswerRequest {
   db: Db;
   llm: Llm | null;
+  embedder: Embedder;
   botId: string;
   voice: BotVoice;
   question: string;
@@ -37,8 +39,6 @@ const FULL_CONTEXT_CHARS = 40_000;
 const HITS = { claude: 12, cloudflare: 6, local: 3 };
 const TURNS = { claude: 8, cloudflare: 4, local: 2 };
 const LOCAL_SOURCE_CHARS = 900;
-/** e5 similarities are squeezed into a narrow band. Below this, with no shared words, it is noise. */
-const MIN_SIMILARITY = 0.775;
 
 const unknownText = (company: string, english: boolean) =>
   english
@@ -72,7 +72,7 @@ async function wholeSite(db: Db, botId: string, maxChars: number): Promise<Hit[]
     'select id, url, title, content from chunks where bot_id = $1 order by url, id',
     [botId],
   );
-  return rows.map((row) => ({ ...row, similarity: 1, overlap: 1, score: 1 }));
+  return rows.map((row) => ({ ...row, similarity: 1, near: true, sure: true, overlap: 1, score: 1 }));
 }
 
 function trimHits(hits: Hit[], maxChars: number): Hit[] {
@@ -117,7 +117,7 @@ function quote(question: string, hits: Hit[]): string | null {
 
   const [best] = hits
     .map((hit) => ({ hit, score: weigh(`${hit.title}\n${hit.content}`, topic) + weigh(hit.content, related) }))
-    .filter(({ hit, score }) => score > 0 || hit.similarity > 0.85)
+    .filter(({ hit, score }) => score > 0 || hit.sure)
     .sort((a, b) => b.score - a.score);
   if (!best) return null;
   const lines = best.hit.content.split('\n').filter((line) => !line.startsWith('## '));
@@ -138,7 +138,7 @@ function certainQuote(question: string, hits: Hit[]): string | null {
 const quoted = (text: string, english: boolean) => `${english ? 'This is what the website says' : 'Det her står på hjemmesiden'}:\n${text}`;
 
 export async function* answer(request: AnswerRequest): AsyncGenerator<AnswerEvent> {
-  const { db, llm, botId, voice, signal } = request;
+  const { db, llm, embedder, botId, voice, signal } = request;
   const question = sanitizeQuestion(request.question);
   const english = looksEnglish(question);
 
@@ -151,8 +151,8 @@ export async function* answer(request: AnswerRequest): AsyncGenerator<AnswerEven
 
   const history = request.history.slice(-TURNS[llm?.name ?? 'claude']);
   const full = llm?.name === 'claude' ? await wholeSite(db, botId, request.fullContextChars ?? FULL_CONTEXT_CHARS) : null;
-  let hits = full ?? (await retrieve(db, botId, searchQuery(question, history), HITS[llm?.name ?? 'local']));
-  if (!full) hits = hits.filter((hit) => hit.overlap > 0 || hit.similarity >= MIN_SIMILARITY);
+  let hits = full ?? (await retrieve(db, embedder, botId, searchQuery(question, history), HITS[llm?.name ?? 'local']));
+  if (!full) hits = hits.filter((hit) => hit.overlap > 0 || hit.near);
   if (llm?.name === 'local') hits = trimHits(hits, LOCAL_SOURCE_CHARS);
 
   const giveUp = function* (usedAi: boolean): Generator<AnswerEvent> {

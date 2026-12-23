@@ -208,6 +208,13 @@ create table if not exists index_jobs (
 -- Goes up when the owner's own answers change, so every instance builds the buttons again.
 alter table bots add column if not exists faq_version integer not null default 0;
 
+-- Vectors have the size their model gives: 384 from the local one, 1024 from Cloudflare. Only vectors
+-- from the same model are compared. Null when the model could not be reached; the words still work.
+alter table chunks alter column embedding type vector;
+alter table chunks alter column embedding drop not null;
+alter table chunks add column if not exists embedding_model text default 'multilingual-e5-small';
+alter table chunks alter column embedding_model drop default;
+
 -- On Supabase, tables in "public" are reachable with the anon key unless RLS is on.
 -- The server connects as table owner and is not affected; everyone else gets nothing.
 alter table schema_versions enable row level security;

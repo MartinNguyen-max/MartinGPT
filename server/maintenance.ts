@@ -31,7 +31,7 @@ export async function moveLeadsIntoConversations(db: Services['db']): Promise<vo
  * content and picks up interrupted work. Safe to run at any time and as often as you like.
  */
 export async function runMaintenance(services: Services): Promise<void> {
-  const { db, indexer } = services;
+  const { db, indexer, embedder } = services;
   await ensureExample(services);
   await db.query('delete from sessions where expires_at < now()');
   await db.query('delete from password_resets where expires_at < now()');
@@ -45,10 +45,14 @@ export async function runMaintenance(services: Services): Promise<void> {
 
   await moveLeadsIntoConversations(db);
 
+  // Old content, and content whose vectors are missing or come from another model.
   const stale = await db.query<{ id: string; plan: Tier }>(
     `select b.id, u.plan from bots b join users u on u.id = b.user_id
-     where b.last_indexed_at < now() - make_interval(days => $1) and b.status = 'ready' order by b.last_indexed_at limit 20`,
-    [REINDEX_DAYS],
+     where b.status = 'ready' and (
+       b.last_indexed_at < now() - make_interval(days => $1)
+       or exists (select 1 from chunks c where c.bot_id = b.id and c.embedding_model is distinct from $2)
+     ) order by b.last_indexed_at limit 20`,
+    [REINDEX_DAYS, embedder.model],
   );
   for (const bot of stale) await indexer.enqueue(bot.id, LIMITS[bot.plan].pages);
 

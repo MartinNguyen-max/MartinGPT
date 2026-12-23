@@ -4,6 +4,7 @@ import { isUuid, type BotWithPlan } from '../bots/bots.ts';
 import type { Db } from '../db/client.ts';
 import { UserError } from '../lib/errors.ts';
 import { answer } from '../rag/answer.ts';
+import type { Embedder } from '../rag/embed.ts';
 import type { Llm, Turn } from '../rag/llm/types.ts';
 
 export type ChatSource = 'widget' | 'demo' | 'test';
@@ -38,6 +39,7 @@ export interface ChatRequest {
   db: Db;
   llm: Llm | null;
   freeLlm?: Llm | null | undefined;
+  embedder: Embedder;
   bot: BotWithPlan;
   message: string;
   conversationId?: string | undefined;
@@ -47,7 +49,7 @@ export interface ChatRequest {
   onPaidAnswer?: ((userId: string) => void) | undefined;
 }
 
-export async function* chat({ db, llm: paidLlm, freeLlm = null, bot, message, conversationId, source, signal, onPaidAnswer }: ChatRequest): AsyncGenerator<ChatEvent> {
+export async function* chat({ db, llm: paidLlm, freeLlm = null, embedder, bot, message, conversationId, source, signal, onPaidAnswer }: ChatRequest): AsyncGenerator<ChatEvent> {
   if (!bot.last_indexed_at) throw new UserError('Botten er ikke færdig med at læse hjemmesiden endnu.', 409);
 
   if (!bot.user_id) {
@@ -87,7 +89,7 @@ export async function* chat({ db, llm: paidLlm, freeLlm = null, bot, message, co
   let usedAi = false;
   try {
     const events = answer({
-      db, llm, botId: bot.id, question: message, history: alternating(rows), signal,
+      db, llm, embedder, botId: bot.id, question: message, history: alternating(rows), signal,
       voice: { name: bot.name, company: bot.company, tone: bot.tone },
     });
     for await (const event of events) {

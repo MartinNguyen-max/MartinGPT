@@ -6,12 +6,16 @@ import { config } from '../server/config.ts';
 import type { SafeFetch } from '../server/crawl/safe-fetch.ts';
 import { openPglite, type Db } from '../server/db/client.ts';
 import { RateLimiter } from '../server/lib/rate-limit.ts';
+import type { Embedder } from '../server/rag/embed.ts';
 import { createServices } from '../server/services.ts';
 
-vi.mock('../server/rag/embed.ts', async (original) => ({
-  ...(await original<typeof import('../server/rag/embed.ts')>()),
-  embedPassages: async (texts: string[]) => texts.map(() => Array.from({ length: 384 }, () => 0.05)),
-}));
+const embedder: Embedder = {
+  model: 'fake',
+  near: 0.5,
+  sure: 0.9,
+  passages: async (texts) => texts.map(() => [0.6, 0.8]),
+  query: async () => [0.6, 0.8],
+};
 
 const HTML = `<title>Salon</title><h1>Priser</h1><p>${'Herreklip koster 320 kr. og dameklip koster 450 kr. '.repeat(5)}</p>`;
 const site: SafeFetch = async (url) => ({ url, status: url.endsWith('.example/') ? 200 : 404, contentType: 'text/html', headers: {}, body: Buffer.from(HTML) });
@@ -33,11 +37,11 @@ const timePasses = () => db.query("update index_jobs set locked_until = now() - 
 describe('the reading queue', () => {
   it('lets another instance take over when one closes midway', async () => {
     const bot = await createBot(db, 'salon.example', null);
-    await new Indexer(db, never).enqueue(bot.id, 10);
+    await new Indexer(db, never, embedder).enqueue(bot.id, 10);
     await vi.waitFor(async () => expect((await state(bot.id)).status).toBe('crawling'));
 
     // While the first is alive, a second instance leaves the site alone.
-    const second = new Indexer(db, site);
+    const second = new Indexer(db, site, embedder);
     await second.work();
     expect((await state(bot.id)).status).toBe('crawling');
 
@@ -54,11 +58,11 @@ describe('the reading queue', () => {
       await new Promise<void>((resolve) => (release = resolve));
       return site(url, options);
     };
-    const first = new Indexer(db, slow);
+    const first = new Indexer(db, slow, embedder);
     await first.enqueue(bot.id, 10);
     await vi.waitFor(async () => expect((await state(bot.id)).status).toBe('crawling'));
     await timePasses();
-    await new Indexer(db, site).work();
+    await new Indexer(db, site, embedder).work();
     await db.query("update pages set title = 'ny' where bot_id = $1", [bot.id]);
 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -73,12 +77,12 @@ describe('the reading queue', () => {
   it('gives up after three interruptions, with a reason', async () => {
     const bot = await createBot(db, 'salon.example', null);
     await db.query('insert into index_jobs (bot_id, max_pages, attempts) values ($1, 10, 3)', [bot.id]);
-    await new Indexer(db, site).work();
+    await new Indexer(db, site, embedder).work();
     expect(await state(bot.id)).toMatchObject({ status: 'failed', status_message: expect.stringMatching(/afbrudt/) });
   });
   it('queues a bot once', async () => {
     const bot = await createBot(db, 'salon.example', null);
-    const indexer = new Indexer(db, never);
+    const indexer = new Indexer(db, never, embedder);
     await indexer.enqueue(bot.id, 10);
     await indexer.enqueue(bot.id, 10);
     expect(await indexer.pending()).toBe(1);
@@ -110,7 +114,7 @@ describe('maintenance', () => {
     app.request('/api/cron/maintenance', { headers: authorization ? { authorization } : {} });
 
   it('is closed without the right secret', async () => {
-    const app = createApp(createServices(db, null, site));
+    const app = createApp(createServices(db, null, site, null, embedder));
     settings.cronSecret = undefined;
     expect((await call(app, 'Bearer undefined')).status).toBe(401);
     settings.cronSecret = 'hemmelig';
@@ -123,7 +127,7 @@ describe('maintenance', () => {
     await db.query("update bots set expires_at = now() - interval '1 day' where id = $1", [old.id]);
     const waiting = await createBot(db, 'salon.example', null);
     await db.query("insert into rate_limits values ('k', 1, now() - interval '1 day')");
-    const app = createApp(createServices(db, null, site));
+    const app = createApp(createServices(db, null, site, null, embedder));
     expect((await call(app, 'Bearer hemmelig')).status).toBe(200);
     expect(await db.query('select 1 from bots where id = $1', [old.id])).toHaveLength(0);
     expect((await state(waiting.id)).status).toBe('ready');
