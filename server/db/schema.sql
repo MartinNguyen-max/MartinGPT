@@ -150,6 +150,11 @@ alter table users add column if not exists setup_done boolean not null default t
 alter table users alter column setup_done set default false;
 -- From the prepaid packs, which were never sold: the plan is gone, answers already there may be used.
 update users set plan = 'gratis' where plan in ('pakke', 'forbrug');
+-- The plans' first names, used for a day.
+update users set plan = case plan when 'mini' then 'start' when 'lille' then 'plus' when 'mellem' then 'pro' else 'max' end
+ where plan in ('mini', 'lille', 'mellem', 'stor');
+update users set next_plan = case next_plan when 'mini' then 'start' when 'lille' then 'plus' when 'mellem' then 'pro' else 'max' end
+ where next_plan in ('mini', 'lille', 'mellem', 'stor');
 
 -- What is bought on top of the monthly payment: 'topup' for the rest of the month, or 'upgrade'.
 create table if not exists purchases (

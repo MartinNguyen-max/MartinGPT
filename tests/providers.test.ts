@@ -61,7 +61,7 @@ describe('Stripe plans', () => {
       id, status: 'active', cancel_at_period_end: false, customer: 'cus_1', metadata: { userId, plan } as Record<string, string>,
       items: { data: [{ id: 'si_1', current_period_start: begin, current_period_end: begin + 30 * day }] },
     });
-    const subs: Record<string, ReturnType<typeof sub>> = { sub_1: sub('sub_1', 'mini') };
+    const subs: Record<string, ReturnType<typeof sub>> = { sub_1: sub('sub_1', 'start') };
     const mock = (resource: object, method: string, run: (...args: any[]) => unknown) =>
       vi.spyOn(Object.getPrototypeOf(resource), method).mockImplementation((async (...args: unknown[]) => run(...args)) as never);
     mock(stripe.subscriptions, 'retrieve', (id: string) => structuredClone(subs[id]));
@@ -76,8 +76,8 @@ describe('Stripe plans', () => {
     const paid = (metadata: Record<string, string>, more: object) => send('checkout.session.completed', { id: 'cs', payment_status: 'paid', metadata: { userId, ...metadata }, ...more });
 
     // The first payment. Only a signed event counts, and it may come twice.
-    await billing.choosePlan(await user(), 'mini', '/app/kom-i-gang');
-    expect(checkout.mock.calls[0]![0]).toMatchObject({ mode: 'subscription', line_items: [{ price_data: { unit_amount: 3_900, recurring: { interval: 'month' } } }], subscription_data: { metadata: { plan: 'mini' } } });
+    await billing.choosePlan(await user(), 'start', '/app/kom-i-gang');
+    expect(checkout.mock.calls[0]![0]).toMatchObject({ mode: 'subscription', line_items: [{ price_data: { unit_amount: 3_900, recurring: { interval: 'month' } } }], subscription_data: { metadata: { plan: 'start' } } });
     await expect(send('customer.subscription.created', { id: 'sub_1' }, 't=1,v1=forkert')).rejects.toThrow('Invalid signature');
     expect(await state()).toEqual(['gratis', 0, 0]);
     subs.sub_1!.status = 'incomplete';
@@ -86,7 +86,7 @@ describe('Stripe plans', () => {
     subs.sub_1!.status = 'active';
     await paid({ kind: 'plan' }, { subscription: 'sub_1' });
     await send('customer.subscription.updated', { id: 'sub_1' });
-    expect(await state()).toEqual(['mini', 1_000, 1_000]);
+    expect(await state()).toEqual(['start', 1_000, 1_000]);
 
     // Running out after 20 of 30 days: 500 for 20 kr., counted once. The same event again doesn't refill.
     await expect(billing.topUp(await user())).rejects.toThrow(/rigeligt/);
@@ -95,36 +95,36 @@ describe('Stripe plans', () => {
     expect(checkout.mock.lastCall![0]).toMatchObject({ mode: 'payment', customer: 'cus_1', line_items: [{ price_data: { unit_amount: 2_000 } }], metadata: { kind: 'topup', answers: '500' } });
     for (let i = 0; i < 2; i++) await paid({ kind: 'topup', answers: '500' }, { payment_intent: 'pi_1', amount_total: 2_000 });
     await send('customer.subscription.updated', { id: 'sub_1' });
-    expect(await state()).toEqual(['mini', 500, 1_500]);
+    expect(await state()).toEqual(['start', 500, 1_500]);
 
     // Up at once for the difference. Next month costs more, and nothing else is charged now.
-    await billing.choosePlan(await user(), 'lille', '/app/abonnement');
+    await billing.choosePlan(await user(), 'plus', '/app/abonnement');
     const { metadata } = checkout.mock.lastCall![0] as { metadata: Record<string, string> };
     expect(checkout.mock.lastCall![0]).toMatchObject({ mode: 'payment', line_items: [{ price_data: { unit_amount: 4_000 } }] });
     await paid(metadata, { payment_intent: 'pi_2', amount_total: 4_000 });
-    expect(await state()).toEqual(['lille', 2_500, 3_500]);
-    expect(update.mock.lastCall![1]).toMatchObject({ proration_behavior: 'none', metadata: { plan: 'lille' }, items: [{ id: 'si_1', price_data: { unit_amount: 7_900 } }] });
+    expect(await state()).toEqual(['plus', 2_500, 3_500]);
+    expect(update.mock.lastCall![1]).toMatchObject({ proration_behavior: 'none', metadata: { plan: 'plus' }, items: [{ id: 'si_1', price_data: { unit_amount: 7_900 } }] });
 
     // Down next month. A late repeat of the upgrade must not undo it.
-    await billing.choosePlan(await user(), 'mini', '/app/abonnement');
+    await billing.choosePlan(await user(), 'start', '/app/abonnement');
     await paid(metadata, { payment_intent: 'pi_2', amount_total: 4_000 });
-    expect([subs.sub_1!.metadata.plan, (await user()).next_plan, ...(await state())]).toEqual(['mini', 'mini', 'lille', 2_500, 3_500]);
+    expect([subs.sub_1!.metadata.plan, (await user()).next_plan, ...(await state())]).toEqual(['start', 'start', 'plus', 2_500, 3_500]);
 
     // The new month comes only when it is paid for, and nothing is carried on.
     begin += 30 * day;
-    subs.sub_1 = { ...sub('sub_1', 'mini'), status: 'past_due' };
+    subs.sub_1 = { ...sub('sub_1', 'start'), status: 'past_due' };
     await send('customer.subscription.updated', { id: 'sub_1' });
-    expect(await state()).toEqual(['lille', 2_500, 3_500]);
+    expect(await state()).toEqual(['plus', 2_500, 3_500]);
     subs.sub_1.status = 'active';
     await send('customer.subscription.updated', { id: 'sub_1' });
-    expect([...(await state()), (await user()).next_plan]).toEqual(['mini', 1_000, 1_000, null]);
+    expect([...(await state()), (await user()).next_plan]).toEqual(['start', 1_000, 1_000, null]);
 
     // Paid in a second tab: the first subscription is stopped, and its last event changes nothing.
-    subs.sub_2 = sub('sub_2', 'stor');
+    subs.sub_2 = sub('sub_2', 'max');
     await paid({ kind: 'plan' }, { subscription: 'sub_2' });
     expect(cancel).toHaveBeenCalledWith('sub_1');
     await send('customer.subscription.deleted', { id: 'sub_1' });
-    expect(await state()).toEqual(['stor', 20_000, 20_000]);
+    expect(await state()).toEqual(['max', 20_000, 20_000]);
 
     await billing.end(await user());
     await send('customer.subscription.deleted', { id: 'sub_2' });

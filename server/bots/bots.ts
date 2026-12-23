@@ -80,8 +80,8 @@ export async function createBot(db: Db, input: string, user: User | null): Promi
     if (row!.count >= limit) {
       throw new UserError(
         user.plan === 'gratis'
-          ? 'Den gratis version dækker én hjemmeside. Vælg Mellem eller Stor for at få flere.'
-          : user.plan === 'stor'
+          ? 'Den gratis version dækker én hjemmeside. Vælg Pro eller Max for at få flere.'
+          : user.plan === 'max'
             ? `Du kan have ${limit} hjemmesider. Skriv til os, hvis du har brug for flere.`
             : `Din plan dækker ${limit === 1 ? 'én hjemmeside' : `${limit} hjemmesider`}. Vælg en større for at få flere.`,
         402,

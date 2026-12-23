@@ -83,7 +83,7 @@ export function Bots() {
           {me.tier === 'gratis'
             ? 'Den gratis version dækker én hjemmeside. '
             : `Din plan dækker ${plural(LIMITS[me.tier].bots, 'hjemmeside', 'hjemmesider')}. `}
-          {me.tier === 'stor' ? 'Skriv til os, hvis du har brug for flere.' : <Link to="/app/abonnement">Vælg en større plan for at få flere</Link>}
+          {me.tier === 'max' ? 'Skriv til os, hvis du har brug for flere.' : <Link to="/app/abonnement">Vælg en større plan for at få flere</Link>}
         </p>
       )}
       <p className="muted">

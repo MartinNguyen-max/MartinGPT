@@ -7,8 +7,8 @@ import { openPglite } from '../server/db/client.ts';
 
 const start = '2026-12-01T00:00:00.000Z';
 const at = (day: number) => new Date(Date.parse(start) + day * 86_400_000);
-/** A 30-day month on Mini. */
-const month: Month = { tier: 'mini', answersLeft: 1_000, answersFilled: 1_000, periodStart: start, periodEnd: at(30).toISOString(), emptyAt: null };
+/** A 30-day month on Start. */
+const month: Month = { tier: 'start', answersLeft: 1_000, answersFilled: 1_000, periodStart: start, periodEnd: at(30).toISOString(), emptyAt: null };
 const empty = (day: number, more: Partial<Month> = {}): Month => ({ ...month, answersLeft: 0, emptyAt: at(day).toISOString(), ...more });
 
 describe('plans', () => {
@@ -22,7 +22,7 @@ describe('plans', () => {
         expect(LIMITS[next.id].bots).toBeGreaterThanOrEqual(LIMITS[plan.id].bots);
       }
     }
-    expect([planFor(180)?.id, planFor(1_001)?.id, planFor(20_001)]).toEqual(['mini', 'lille', null]);
+    expect([planFor(180)?.id, planFor(1_001)?.id, planFor(20_001)]).toEqual(['start', 'plus', null]);
   });
 });
 
@@ -43,10 +43,10 @@ describe('running out', () => {
     expect(topUp(empty(0.2), at(0.2))).toEqual({ answers: 1_000, price: 39 });
   });
   it('recommends what is cheapest for the customer', () => {
-    expect(advice(empty(20), at(20))).toMatchObject({ best: 'topUp', plan: { id: 'lille' } });
-    // Gone in five days: 5,000 are missing, more than Lille adds, and one top-up is not enough either.
-    expect(advice(empty(5), at(5))).toMatchObject({ best: 'upgrade', plan: { id: 'mellem' } });
-    const biggest = empty(15, { tier: 'stor', answersFilled: 20_000 });
+    expect(advice(empty(20), at(20))).toMatchObject({ best: 'topUp', plan: { id: 'plus' } });
+    // Gone in five days: 5,000 are missing, more than Plus adds, and one top-up is not enough either.
+    expect(advice(empty(5), at(5))).toMatchObject({ best: 'upgrade', plan: { id: 'pro' } });
+    const biggest = empty(15, { tier: 'max', answersFilled: 20_000 });
     expect(advice(biggest, at(15))).toMatchObject({ best: 'topUp', plan: null, topUp: { answers: 20_000, price: 349 } });
   });
 });
@@ -58,7 +58,7 @@ describe('usage mails', () => {
     expect(warn.key).toBe(`80:${start}:1000`);
     expect(warn.text).toMatch(/200 AI-svar tilbage\. Den 31\. december får du 1\.000 nye svar/);
     expect(warn.text).toMatch(/Køb 500 svar til resten af måneden for 20 kr\..*\(Bedst for dig lige nu\)/);
-    expect(warn.text).toMatch(/Skift til Lille, og få 2\.000 ekstra svar med det samme for 40 kr\. Derefter koster den 79 kr\./);
+    expect(warn.text).toMatch(/Skift til Plus, og få 2\.000 ekstra svar med det samme for 40 kr\. Derefter koster den 79 kr\./);
     // Two days before the new month 200 is plenty.
     expect(dueNotice({ ...month, answersLeft: 200 }, 'knapper', at(28))).toBeNull();
   });
@@ -83,19 +83,19 @@ describe('a new month', () => {
     const state = async () => { const m = toMonth(await user()); return [m.tier, m.answersLeft, m.answersFilled]; };
     const pass = () => db.query("update users set period_start = period_start - interval '40 days', period_end = period_end - interval '40 days'");
 
-    await billing.confirm(await user(), 'mellem');
+    await billing.confirm(await user(), 'pro');
     await db.query('update users set answers_left = 7000 where id = $1', [id]);
     await billing.renewDue();
-    expect(await state()).toEqual(['mellem', 7_000, 8_000]);
+    expect(await state()).toEqual(['pro', 7_000, 8_000]);
     await pass();
     await billing.renewDue();
-    expect(await state()).toEqual(['mellem', 8_000, 8_000]);
+    expect(await state()).toEqual(['pro', 8_000, 8_000]);
 
-    expect(await billing.choosePlan(await user(), 'mini', '/app/abonnement')).toBe('/app/abonnement?aendret=1');
-    expect(await state()).toEqual(['mellem', 8_000, 8_000]);
+    expect(await billing.choosePlan(await user(), 'start', '/app/abonnement')).toBe('/app/abonnement?aendret=1');
+    expect(await state()).toEqual(['pro', 8_000, 8_000]);
     await pass();
     await billing.renewDue();
-    expect(await state()).toEqual(['mini', 1_000, 1_000]);
+    expect(await state()).toEqual(['start', 1_000, 1_000]);
     expect((await user()).next_plan).toBeNull();
 
     await billing.setCancelled(await user(), true);

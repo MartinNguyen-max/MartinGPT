@@ -7,7 +7,7 @@
  * bigger plan and only pay the difference. Nothing is ever bought automatically.
  */
 
-export type PlanId = 'mini' | 'lille' | 'mellem' | 'stor';
+export type PlanId = 'start' | 'plus' | 'pro' | 'max';
 export type Tier = 'gratis' | PlanId;
 /** What the chat does when the answers are used up. "knapper" now means the free AI. */
 export type WhenEmpty = 'knapper' | 'skjul';
@@ -15,8 +15,9 @@ export type WhenEmpty = 'knapper' | 'skjul';
 export interface Plan {
   id: PlanId;
   name: string;
-  /** Who it suits, in words a shop owner recognises. */
+  /** Who it suits, and typical sites, in words a shop owner recognises. */
   fits: string;
+  examples: string[];
   /** AI answers a month. */
   answers: number;
   /** DKK a month. */
@@ -25,14 +26,30 @@ export interface Plan {
 
 /** Bigger plans cost less per answer. A Claude Haiku answer costs us about 0.55 øre. */
 export const PLANS: Record<PlanId, Plan> = {
-  mini: { id: 'mini', name: 'Mini', fits: 'Frisør, café eller håndværker', answers: 1_000, price: 39 },
-  lille: { id: 'lille', name: 'Lille', fits: 'Klinik, restaurant eller lille webshop', answers: 3_000, price: 79 },
-  mellem: { id: 'mellem', name: 'Mellem', fits: 'Webshop med fast trafik', answers: 8_000, price: 159 },
-  stor: { id: 'stor', name: 'Stor', fits: 'Stor webshop eller kæde', answers: 20_000, price: 349 },
+  start: {
+    id: 'start', name: 'Start', answers: 1_000, price: 39,
+    fits: 'Til den lille side med nogle få henvendelser om dagen.',
+    examples: ['Frisør eller skønhedsklinik', 'Håndværker', 'Café', 'Lille webshop med få ordrer'],
+  },
+  plus: {
+    id: 'plus', name: 'Plus', answers: 3_000, price: 79,
+    fits: 'Til siden, hvor kunderne spørger hver dag.',
+    examples: ['Restaurant med bordbestilling', 'Tandlæge eller klinik', 'Fitnesscenter', 'Webshop med nogle ordrer om dagen'],
+  },
+  pro: {
+    id: 'pro', name: 'Pro', answers: 8_000, price: 159,
+    fits: 'Til siden med mange besøgende.',
+    examples: ['Webshop med mange ordrer om dagen', 'Hotel eller feriehuse', 'Butik med flere afdelinger'],
+  },
+  max: {
+    id: 'max', name: 'Max', answers: 20_000, price: 349,
+    fits: 'Til de helt travle sider.',
+    examples: ['Stor webshop med tusindvis af varer', 'Butikskæde', 'Forlystelse eller museum'],
+  },
 };
-export const PLAN_LIST = [PLANS.mini, PLANS.lille, PLANS.mellem, PLANS.stor];
+export const PLAN_LIST = [PLANS.start, PLANS.plus, PLANS.pro, PLANS.max];
 /** The plan we point new customers to: enough for most small shops. */
-export const SUGGESTED: PlanId = 'mini';
+export const SUGGESTED: PlanId = 'start';
 
 export function isPlanId(value: unknown): value is PlanId {
   return typeof value === 'string' && Object.hasOwn(PLANS, value);
@@ -50,10 +67,10 @@ export interface Limits {
 
 export const LIMITS: Record<Tier, Limits> = {
   gratis: { bots: 1, pages: 15, branding: true },
-  mini: { bots: 1, pages: 100, branding: false },
-  lille: { bots: 1, pages: 200, branding: false },
-  mellem: { bots: 2, pages: 500, branding: false },
-  stor: { bots: 3, pages: 500, branding: false },
+  start: { bots: 1, pages: 100, branding: false },
+  plus: { bots: 1, pages: 200, branding: false },
+  pro: { bots: 2, pages: 500, branding: false },
+  max: { bots: 3, pages: 500, branding: false },
 };
 
 /** A conversation is about three questions, and about 3 % of visitors start one. */
@@ -62,6 +79,8 @@ export const CHAT_SHARE = 0.03;
 export const aboutConversations = (answers: number) => Math.round(answers / ANSWERS_PER_CONVERSATION / 10) * 10;
 /** AI answers a month for a site with this many visitors. */
 export const answersPerMonth = (visitors: number) => visitors * CHAT_SHARE * ANSWERS_PER_CONVERSATION;
+/** Visitors a month a plan is enough for, rounded down. */
+export const visitorsFor = (plan: Plan) => Math.floor(plan.answers / CHAT_SHARE / ANSWERS_PER_CONVERSATION / 1_000) * 1_000;
 /** The cheapest plan with this many answers a month; null when even the biggest is too small. */
 export const planFor = (answers: number): Plan | null => PLAN_LIST.find((plan) => plan.answers >= answers) ?? null;
 

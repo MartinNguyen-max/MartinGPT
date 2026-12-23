@@ -3,7 +3,7 @@
 En dansk chatbot til små virksomheders hjemmesider. Du skriver en webadresse, og botten læser siden. Den findes i to udgaver:
 
 - **Gratis**: en åben AI-model hos Cloudflare svarer ud fra siden. Når dagens gratis kvote er brugt, skifter chatten til knapper, hvor kunden trykker sig frem gennem emner fra hjemmesiden (`server/rag/menu.ts`).
-- **AI-chat** (planerne Mini, Lille, Mellem og Stor): ejeren betaler måned for måned og får et antal AI-svar. Løber de tør, kan de købe til resten af måneden eller skifte op og kun betale forskellen. Kunden skriver, og en AI svarer ud fra siden. Kender den ikke svaret, siger den det og tilbyder kunden at skrive en besked. Kan AI'en ikke svare (ingen model, svarene brugt, model nede), skifter chatten til knapperne i stedet for at gætte. Ejeren kan i stedet vælge at skjule chatten, når svarene er brugt.
+- **AI-chat** (planerne Start, Plus, Pro og Max): ejeren betaler måned for måned og får et antal AI-svar. Løber de tør, kan de købe til resten af måneden eller skifte op og kun betale forskellen. Kunden skriver, og en AI svarer ud fra siden. Kender den ikke svaret, siger den det og tilbyder kunden at skrive en besked. Kan AI'en ikke svare (ingen model, svarene brugt, model nede), skifter chatten til knapperne i stedet for at gætte. Ejeren kan i stedet vælge at skjule chatten, når svarene er brugt.
 
 Priserne og CVR-teksten er pladsholdere.
 

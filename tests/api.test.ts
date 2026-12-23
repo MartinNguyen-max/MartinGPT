@@ -77,7 +77,7 @@ beforeAll(async () => {
   await vi.waitFor(async () => expect((await anna.call<{ bot: Bot }>(`/bots/${bot.id}`)).data.bot.status).toBe('ready'), { timeout: 60_000, interval: 300 });
   bot = (await anna.call<{ bot: Bot }>(`/bots/${bot.id}`)).data.bot;
   // Visitors only get AI while the owner has bought answers.
-  await db.query(`update users set plan = 'mini', answers_left = 1000, answers_filled = 1000, period_start = now() - interval '20 days', period_end = now() + interval '10 days' where email = 'anna@x.example'`);
+  await db.query(`update users set plan = 'start', answers_left = 1000, answers_filled = 1000, period_start = now() - interval '20 days', period_end = now() + interval '10 days' where email = 'anna@x.example'`);
 });
 
 // All apps share the limits in the database, so each test starts with none used.
@@ -159,7 +159,7 @@ describe('bots', () => {
   it('holds the free version to one site', async () => {
     await db.query(`update users set plan = 'gratis' where email = 'anna@x.example'`);
     expect((await anna.call('/bots', 'POST', { url: 'to.example' })).data.error).toMatch(/gratis version dækker én/);
-    await db.query(`update users set plan = 'mini' where email = 'anna@x.example'`);
+    await db.query(`update users set plan = 'start' where email = 'anna@x.example'`);
   });
 });
 
@@ -211,7 +211,7 @@ describe('chat', () => {
     // Free answers are not counted as bought ones.
     const [after] = await db.query<{ ai_answers: number }>(`select coalesce(sum(ai_answers), 0)::int as ai_answers from usage`);
     expect(after!.ai_answers).toBe(before!.ai_answers);
-    await db.query(`update users set plan = 'mini', answers_left = 1000 where email = 'anna@x.example'`);
+    await db.query(`update users set plan = 'start', answers_left = 1000 where email = 'anna@x.example'`);
     await ask(bot.siteKey, 'Hvad koster et herreklip?');
     expect(answeredBy).toBe('claude');
   });
@@ -337,22 +337,22 @@ describe('leads, statistics and deletion', () => {
     expect((await bo.call('/billing/plan', 'POST', { plan: 'kæmpe' })).data.error).toMatch(/plan/);
     expect((await bo.call('/billing/topup', 'POST', {})).status).toBe(400);
     expect((await bo.call('/billing/cancel', 'POST', {})).status).toBe(400);
-    expect(await url('/billing/plan', { plan: 'lille', returnTo: '/app/kom-i-gang' })).toBe('/betaling?plan=lille&tilbage=%2Fapp%2Fkom-i-gang');
-    await bo.call('/billing/confirm-test', 'POST', { plan: 'lille' });
-    expect(await me()).toMatchObject({ tier: 'lille', answersLeft: 3_000, answersFilled: 3_000 });
+    expect(await url('/billing/plan', { plan: 'plus', returnTo: '/app/kom-i-gang' })).toBe('/betaling?plan=plus&tilbage=%2Fapp%2Fkom-i-gang');
+    await bo.call('/billing/confirm-test', 'POST', { plan: 'plus' });
+    expect(await me()).toMatchObject({ tier: 'plus', answersLeft: 3_000, answersFilled: 3_000 });
     // Paying again gives nothing, and extra answers are only for those running low.
-    expect((await bo.call('/billing/confirm-test', 'POST', { plan: 'lille' })).status).toBe(400);
+    expect((await bo.call('/billing/confirm-test', 'POST', { plan: 'plus' })).status).toBe(400);
     expect((await bo.call('/billing/confirm-test', 'POST', {})).status).toBe(400);
-    await bo.call('/billing/confirm-test', 'POST', { plan: 'mellem' });
-    expect(await me()).toMatchObject({ tier: 'mellem', answersLeft: 8_000, answersFilled: 8_000 });
+    await bo.call('/billing/confirm-test', 'POST', { plan: 'pro' });
+    expect(await me()).toMatchObject({ tier: 'pro', answersLeft: 8_000, answersFilled: 8_000 });
     expect(await db.query("select p.kind, p.plan, p.answers, p.amount_ore from purchases p join users u on u.id = p.user_id where u.email = 'bo@x.example'"))
-      .toEqual([{ kind: 'upgrade', plan: 'mellem', answers: 5_000, amount_ore: 8_000 }]);
-    expect(await url('/billing/plan', { plan: 'mini' })).toBe('/app/abonnement?aendret=1');
-    expect(await me()).toMatchObject({ tier: 'mellem', nextPlan: 'mini' });
-    await url('/billing/plan', { plan: 'mellem' });
-    expect(await me()).toMatchObject({ tier: 'mellem', nextPlan: null });
+      .toEqual([{ kind: 'upgrade', plan: 'pro', answers: 5_000, amount_ore: 8_000 }]);
+    expect(await url('/billing/plan', { plan: 'start' })).toBe('/app/abonnement?aendret=1');
+    expect(await me()).toMatchObject({ tier: 'pro', nextPlan: 'start' });
+    await url('/billing/plan', { plan: 'pro' });
+    expect(await me()).toMatchObject({ tier: 'pro', nextPlan: null });
     await bo.call('/billing/cancel', 'POST', {});
-    expect(await me()).toMatchObject({ tier: 'mellem', cancelled: true });
+    expect(await me()).toMatchObject({ tier: 'pro', cancelled: true });
     await bo.call('/billing/resume', 'POST', {});
     expect(await me()).toMatchObject({ cancelled: false });
   });
@@ -377,7 +377,7 @@ describe('leads, statistics and deletion', () => {
     await vi.waitFor(() => expect(subjects()).toEqual(['Du har brugt 80 % af månedens AI-svar']));
     expect(send.mock.calls[0]![0]).toMatchObject({ to: 'anna@x.example' });
     expect(send.mock.calls[0]![0].text).toMatch(/200 AI-svar tilbage/);
-    expect(send.mock.calls[0]![0].text).toMatch(/Skift til Lille, og få 2\.000 ekstra svar/);
+    expect(send.mock.calls[0]![0].text).toMatch(/Skift til Plus, og få 2\.000 ekstra svar/);
     await question();
 
     await setLeft(1);
@@ -395,7 +395,7 @@ describe('leads, statistics and deletion', () => {
     // More answers bring the AI back, and the warnings start over; with mails off, none are sent.
     expect((await anna.call<{ url: string }>('/billing/topup', 'POST', {})).data.url).toBe('/betaling?ekstra=1');
     expect((await anna.call('/billing/confirm-test', 'POST', {})).status).toBe(200);
-    expect((await anna.call<{ me: Me }>('/me')).data.me).toMatchObject({ tier: 'mini', answersLeft: 500, answersFilled: 1_500, emptyAt: null });
+    expect((await anna.call<{ me: Me }>('/me')).data.me).toMatchObject({ tier: 'start', answersLeft: 500, answersFilled: 1_500, emptyAt: null });
     expect(await widget('https://salon.example')).toMatchObject({ mode: 'ai' });
     await anna.call('/me', 'PATCH', { usageMails: false, whenEmpty: 'knapper' });
     await setLeft(1);

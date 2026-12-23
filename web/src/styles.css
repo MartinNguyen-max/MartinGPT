@@ -391,6 +391,9 @@ blockquote { margin: 0; padding: 14px 20px; background: var(--sky); border-radiu
   font: 400 16.5px/1.55 var(--body); box-shadow: 0 18px 60px rgb(0 0 0 / 0.22); text-align: left; letter-spacing: 0;
 }
 .info-pop p + p { margin-top: 10px; }
+.info-pop ul { display: grid; gap: 5px; margin: 6px 0 12px; }
+.plan { position: relative; }
+.plan-info { position: absolute; top: 14px; right: 14px; }
 .info-pop::backdrop { background: rgb(20 61 51 / 0.18); }
 .info-close, .sheet-close { position: absolute; top: 8px; right: 10px; border: 0; background: none; font-size: 26px; line-height: 1; color: var(--muted); padding: 4px 8px; }
 

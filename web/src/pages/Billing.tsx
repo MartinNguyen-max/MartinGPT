@@ -2,7 +2,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { advice, isPlanId, isUpgrade, PLAN_LIST, PLANS, SUGGESTED, topUp, upgrade, type PlanId } from '../../../shared/plans.ts';
 import type { Me } from '../../../shared/types.ts';
 import { usePageTitle } from '../components/Layout.tsx';
-import { PlanPrice } from '../components/Pricing.tsx';
+import { PlanInfo, PlanPrice } from '../components/Pricing.tsx';
 import { ConfirmButton, ErrorText } from '../components/ui.tsx';
 import { UsageSettings } from '../components/UsageSettings.tsx';
 import { api, useAction } from '../lib/api.ts';
@@ -103,9 +103,9 @@ export function PlanChoice({ me, busy, onChoose }: { me: Me; busy: boolean; onCh
         const highlight = tier === 'gratis' ? plan.id === SUGGESTED : current;
         return (
           <article key={plan.id} className={`plan ${highlight ? 'suggested' : ''}`}>
+            <PlanInfo plan={plan} />
             <h3>{plan.name}</h3>
             <PlanPrice plan={plan} />
-            <p className="muted small">{plan.fits}</p>
             {current && !me.nextPlan ? <p><strong>Din plan</strong></p> : (
               <button type="button" className={`button small ${highlight ? '' : 'outline'}`} disabled={busy || me.nextPlan === plan.id} onClick={() => onChoose(plan.id)}>
                 {current ? `Behold ${plan.name}`

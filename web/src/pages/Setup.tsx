@@ -116,7 +116,7 @@ function AnswerStep({ onDone }: { onDone: () => void }) {
           {paying ? <div className="current-plan"><AnswersLeft me={me} /></div> : (
             <>
               <h3>Vælg en plan</h3>
-              <p className="muted">Betal måned for måned, og stop når du vil. Er du i tvivl, så start med Mini. Du kan altid skifte.</p>
+              <p className="muted">Betal måned for måned, og stop når du vil. Er du i tvivl, så begynd med Start. Du kan altid skifte.</p>
               <PlanChoice me={me} busy={busy} onChoose={(plan) => void choose(plan)} />
               <ErrorText>{error}</ErrorText>
             </>

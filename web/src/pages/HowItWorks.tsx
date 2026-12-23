@@ -34,11 +34,11 @@ export function HowItWorks() {
           <li>
             <div className="step-art" aria-hidden="true">
               <span className="fake-plan">Gratis</span>
-              <span className="fake-plan picked">Mini</span>
-              <span className="fake-plan">Lille</span>
+              <span className="fake-plan picked">Start</span>
+              <span className="fake-plan">Plus</span>
             </div>
             <h2>Vælg gratis eller en plan</h2>
-            <p>Gratis svarer en mindre AI. Fra {PLANS.mini.price} kr. om måneden svarer Claude Haiku. Stop når du vil.</p>
+            <p>Gratis svarer en mindre AI. Fra {PLANS.start.price} kr. om måneden svarer Claude Haiku. Stop når du vil.</p>
           </li>
           <li>
             <div className="step-art" aria-hidden="true">

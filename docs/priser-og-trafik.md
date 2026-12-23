@@ -61,10 +61,10 @@ Formel: besøgende × 3 % × 3 svar × pris pr. svar.
 | Plan | Pr. måned | AI-svar | Ca. samtaler | Pr. svar | Hjemmesider | Udgift, alt brugt | Tilbage til os |
 |---|---|---|---|---|---|---|---|
 | Gratis | 0 kr. | gratis AI | | | 1 | | |
-| Mini | 39 kr. | 1.000 | 330 | 3,9 øre | 1 | 7,89 kr. | 31 kr. |
-| Lille | 79 kr. | 3.000 | 1.000 | 2,6 øre | 1 | 19,49 kr. | 60 kr. |
-| Mellem | 159 kr. | 8.000 | 2.670 | 2,0 øre | 2 | 48,19 kr. | 111 kr. |
-| Stor | 349 kr. | 20.000 | 6.670 | 1,7 øre | 3 | 117,04 kr. | 232 kr. |
+| Start | 39 kr. | 1.000 | 330 | 3,9 øre | 1 | 7,89 kr. | 31 kr. |
+| Plus | 79 kr. | 3.000 | 1.000 | 2,6 øre | 1 | 19,49 kr. | 60 kr. |
+| Pro | 159 kr. | 8.000 | 2.670 | 2,0 øre | 2 | 48,19 kr. | 111 kr. |
+| Max | 349 kr. | 20.000 | 6.670 | 1,7 øre | 3 | 117,04 kr. | 232 kr. |
 
 Udgift = AI-svar med Haiku (0,55 øre, et skøn) + Stripes kortgebyr (1,5 % + 1,80 kr.). Tager Stripe også et gebyr for abonnementer, skal det trækkes fra. Tallene er før moms, skat og faste udgifter.
 
@@ -79,14 +79,14 @@ Udgift = AI-svar med Haiku (0,55 øre, et skøn) + Stripes kortgebyr (1,5 % + 1,
 - **En mindre plan** gælder fra næste måned. **Opsigelse** gælder fra månedens slutning.
 - **Vi køber aldrig noget automatisk.** Gør kunden ingenting, svarer den gratis AI, eller chatten skjules.
 
-Eksempel: Mini er brugt på 20 dage, altså 50 svar om dagen. Der er 10 dage tilbage, så tilkøbet er 500 svar for 20 kr. Et skift til Lille koster 40 kr. og giver 2.000 svar.
+Eksempel: Start er brugt på 20 dage, altså 50 svar om dagen. Der er 10 dage tilbage, så tilkøbet er 500 svar for 20 kr. Et skift til Plus koster 40 kr. og giver 2.000 svar.
 
 Regnestykkerne står i `shared/plans.ts`, betalingen i `server/billing/billing.ts` og mailene i `server/billing/usage.ts`.
 
 ### Hvorfor måned og ikke pakker?
 
 - Faste indtægter, der dækker faste udgifter, også når kunden bruger lidt.
-- 39 kr. om måneden er en lille beslutning for en lille virksomhed. En frisør med 2.000 besøgende bruger ca. 180 svar om måneden, så Mini rækker rigeligt.
+- 39 kr. om måneden er en lille beslutning for en lille virksomhed. En frisør med 2.000 besøgende bruger ca. 180 svar om måneden, så Start rækker rigeligt.
 - Ulempen er, at kunder med få besøg betaler for svar, de ikke bruger. For dem er den gratis version også et godt valg.
 
 ### Opsætningsguiden
