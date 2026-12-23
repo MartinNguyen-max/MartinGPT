@@ -200,6 +200,7 @@ export async function crawlSite(input: string, options: CrawlOptions): Promise<C
   const pages: { url: string; page: ExtractedPage }[] = [];
   let attempts = 0;
   let useBrowser = false;
+  let needsScripts = false;
 
   const read = async (url: string, html?: string) => {
     let finalUrl = url;
@@ -219,6 +220,8 @@ export async function crawlSite(input: string, options: CrawlOptions): Promise<C
           page = better;
           useBrowser = true;
         }
+      } else {
+        needsScripts = true;
       }
     }
     const canonical = normalize(finalUrl);
@@ -249,6 +252,9 @@ export async function crawlSite(input: string, options: CrawlOptions): Promise<C
   const result = dropRepeatedText(usable.map(({ url, page }) => ({ url, title: page.title, blocks: page.blocks })));
   const total = result.reduce((sum, page) => sum + page.blocks.reduce((n, b) => n + b.text.length, 0), 0);
   if (total < 120) {
+    if (needsScripts) {
+      throw new UserError(`Vi fandt næsten ingen tekst på ${start.hostname}. Siden viser måske først sin tekst, når JavaScript kører, og den slags sider kan vi ikke læse endnu.`);
+    }
     throw new UserError(`Vi fandt næsten ingen tekst på ${start.hostname}. Siden består måske af billeder, eller også kræver den login.`);
   }
 

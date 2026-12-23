@@ -4,7 +4,7 @@ import type { SafeFetch } from './safe-fetch.ts';
 
 /**
  * Fallback for sites that draw their content with JavaScript. Uses a browser that is already
- * installed; without one, the crawler keeps whatever text the HTML had.
+ * installed; without one, as on Vercel, the crawler keeps whatever text the HTML had.
  *
  * The browser gets no network of its own: its resolver is switched off and every request is
  * answered through SafeFetch, so the rules about private addresses also hold here.
@@ -39,9 +39,15 @@ const CLEAR_BANNERS = `(() => {
   }
 })()`;
 
-/** With look, styles load too, because some pages only show their content once the layout is known. */
+/** BROWSER_PATH=none turns the browser off. */
+function findBrowser(browserPath?: string): string | undefined {
+  if (browserPath === 'none') return undefined;
+  return browserPath ?? CANDIDATES.find((path) => existsSync(path));
+}
+
+/** Returns null without a browser, or if it fails. With look, styles load too, because some pages only show their content once the layout is known. */
 export function renderPage(url: string, fetchPage: SafeFetch, browserPath?: string, { look = false } = {}): Promise<string | null> {
-  const executablePath = browserPath ?? CANDIDATES.find((path) => existsSync(path));
+  const executablePath = findBrowser(browserPath);
   if (!executablePath) return Promise.resolve(null);
   // One browser at a time: each one costs several hundred MB.
   const job = running.then(() => render(url, fetchPage, executablePath, look));
