@@ -8,12 +8,16 @@ const envFile = path.join(ROOT, '.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const text = (name: string) => process.env[name]?.trim() || undefined;
-const isProduction = process.env.NODE_ENV === 'production';
+/** Vercel sets this itself. There we are always in production, so the test login can never slip through. */
+const onVercel = Boolean(process.env.VERCEL);
+const isProduction = onVercel || process.env.NODE_ENV === 'production';
+const vercelUrl = text('VERCEL_PROJECT_PRODUCTION_URL');
 
 export const config = {
+  onVercel,
   isProduction,
   port: Number(text('PORT') ?? 8787),
-  publicUrl: (text('PUBLIC_URL') ?? `http://localhost:${text('PORT') ?? 8787}`).replace(/\/$/, ''),
+  publicUrl: (text('PUBLIC_URL') ?? (vercelUrl ? `https://${vercelUrl}` : undefined) ?? `http://localhost:${text('PORT') ?? 8787}`).replace(/\/$/, ''),
   databaseUrl: text('DATABASE_URL'),
   dataDir: path.resolve(ROOT, text('DATA_DIR') ?? 'data'),
   modelsDir: path.join(ROOT, 'models'),
@@ -26,8 +30,8 @@ export const config = {
   stripeWebhookSecret: text('STRIPE_WEBHOOK_SECRET'),
   /** The test login gives anyone access to the demo account, so it can never be on in production. */
   testLogin: !isProduction && text('TEST_LOGIN') !== 'false',
-  /** Only set behind a reverse proxy that overwrites X-Forwarded-For. */
-  trustProxy: text('TRUST_PROXY') === 'true',
+  /** Only set behind a reverse proxy that overwrites X-Forwarded-For, as Vercel does. */
+  trustProxy: onVercel || text('TRUST_PROXY') === 'true',
   smtpUrl: text('SMTP_URL'),
   mailFrom: text('MAIL_FROM') ?? 'MartinGPT <hej@martingpt.example>',
   browserPath: text('BROWSER_PATH'),

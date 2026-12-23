@@ -1,5 +1,11 @@
 create extension if not exists vector;
 
+-- Which versions of this file have run; see migrate() in client.ts.
+create table if not exists schema_versions (
+  version text primary key,
+  applied_at timestamptz not null default now()
+);
+
 create table if not exists users (
   id uuid primary key default gen_random_uuid(),
   email text not null unique,
@@ -184,6 +190,7 @@ create table if not exists usage_notices (
 
 -- On Supabase, tables in "public" are reachable with the anon key unless RLS is on.
 -- The server connects as table owner and is not affected; everyone else gets nothing.
+alter table schema_versions enable row level security;
 alter table users enable row level security;
 alter table sessions enable row level security;
 alter table password_resets enable row level security;
