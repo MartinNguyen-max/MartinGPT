@@ -5,6 +5,7 @@ import {
 } from '../../../shared/plans.ts';
 import { formatNumber } from '../lib/format.ts';
 import { Info } from './Info.tsx';
+import { NumberInput } from './NumberInput.tsx';
 
 /** Price and size: the same on the landing page, the plan page and in the guide. */
 export function PlanPrice({ plan }: { plan: Plan }) {
@@ -104,22 +105,19 @@ function WhichPlanButton() {
 
 export function WhichPlan() {
   const id = useId();
-  const [visitors, setVisitors] = useState(2_000);
-  const answers = Math.round(answersPerMonth(visitors));
+  const [visitors, setVisitors] = useState<number | null>(2_000);
+  const answers = Math.round(answersPerMonth(visitors ?? 0));
   const plan = planFor(answers);
   return (
     <section className="prepaid" aria-labelledby={`${id}-title`}>
       <h3 id={`${id}-title`}>Hvilken plan passer til mig?</h3>
       <div className="calculator">
         <label htmlFor={`${id}-visitors`}>Besøgende om måneden</label>
-        <input
-          id={`${id}-visitors`} type="number" inputMode="numeric" min={0} step={500} value={visitors}
-          onChange={(event) => setVisitors(Math.max(0, Math.min(10_000_000, Number(event.target.value) || 0)))}
-        />
+        <NumberInput id={`${id}-visitors`} value={visitors} max={10_000_000} onChange={setVisitors} />
       </div>
       <p aria-live="polite">
-        Det giver ca. {formatNumber(answers)} svar om måneden.{' '}
-        {plan ? <><strong>{plan.name}</strong> til {plan.price} kr. er nok.</> : 'Det er mere end vores største plan. Skriv til os.'}
+        {visitors ? `Det giver ca. ${formatNumber(answers)} svar om måneden. ` : 'Skriv, hvor mange der besøger din side.'}
+        {!visitors ? null : plan ? <><strong>{plan.name}</strong> til {plan.price} kr. er nok.</> : 'Det er mere end vores største plan. Skriv til os.'}
       </p>
       <p className="muted">
         Vi regner med, at {formatNumber(CHAT_SHARE * 100)} % af de besøgende skriver, og at de stiller 3 spørgsmål.
