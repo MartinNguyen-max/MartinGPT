@@ -37,7 +37,7 @@ const demoBody = z.object({ url: z.string({ error: 'Skriv en webadresse.' }).tri
 
 /** Endpoints for visitors: the widget on customers' sites and the demo on the landing page. */
 export function publicRoutes(services: Services) {
-  const { db, indexer, llm, freeLlm, embedder, billing, mailer } = services;
+  const { db, indexer, llm, freeLlm, embedder, budget, billing, mailer } = services;
   const app = new Hono();
   const visitorMinute = new RateLimiter(db, 'visitorMinute', 12, 60_000);
   const visitorDay = new RateLimiter(db, 'visitorDay', 150, 24 * 3_600_000);
@@ -68,7 +68,8 @@ export function publicRoutes(services: Services) {
     const bot = await load(c.req.param('siteKey'), origin, origin !== undefined);
     if (!bot.last_indexed_at) throw new UserError('Botten er ikke klar endnu.', 409);
     // Visitors write their questions whenever a model can answer them; buttons only when none can.
-    const mode = pickLlm(bot, llm, freeLlm) ? 'ai' : 'menu';
+    const model = pickLlm(bot, llm, freeLlm);
+    const mode = model && (await budget.isOpen(model.name)) ? 'ai' : 'menu';
     const branding = !bot.plan || LIMITS[bot.plan].branding;
     // An owner who has paid may hide the chat when the answers run out. Their own previews still show it.
     const hidden = !hasAnswers(bot) && bot.plan === 'pakke' && bot.when_empty === 'skjul' && sourceOf(bot, origin) === 'widget';

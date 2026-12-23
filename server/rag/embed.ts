@@ -1,9 +1,14 @@
 import type { FeatureExtractionPipeline } from '@huggingface/transformers';
 import { config } from '../config.ts';
 import { cloudflare, type CloudflareAccount } from '../lib/cloudflare.ts';
+import type { Price } from './llm/types.ts';
 
 /** Turns text into vectors that lie close together when the meaning is alike. */
 export interface Embedder {
+  readonly engine: 'cloudflare' | 'local';
+  readonly price: Price;
+  /** Loads the model ahead of the first question. */
+  warmUp?(): Promise<unknown>;
   /** Saved with every vector: vectors from two models can't be compared. */
   readonly model: string;
   /** Each model squeezes its similarities into its own band. Below `near`, with no shared words, it is noise. */
@@ -19,6 +24,8 @@ export interface Embedder {
  * neurons for a small site. Limits measured on the sites in eval/sites.ts with the same open model.
  */
 export class CloudflareEmbedder implements Embedder {
+  readonly engine = 'cloudflare';
+  readonly price = { input: 0.012, output: 0 };
   readonly model = '@cf/baai/bge-m3';
   readonly near = 0.42;
   readonly sure = 0.62;
@@ -46,9 +53,15 @@ export class CloudflareEmbedder implements Embedder {
  * the machine. It was trained with the "query: " and "passage: " prefixes.
  */
 export class LocalEmbedder implements Embedder {
+  readonly engine = 'local';
+  readonly price = { input: 0, output: 0 };
   readonly model = 'multilingual-e5-small';
   readonly near = 0.775;
   readonly sure = 0.85;
+  warmUp(): Promise<unknown> {
+    return this.query('start');
+  }
+
   static #pipeline: Promise<FeatureExtractionPipeline> | undefined;
 
   static async #load(): Promise<FeatureExtractionPipeline> {

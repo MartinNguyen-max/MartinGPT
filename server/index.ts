@@ -2,8 +2,6 @@ import { serve } from '@hono/node-server';
 import { config } from './config.ts';
 import { openDb } from './db/client.ts';
 import { runMaintenance } from './maintenance.ts';
-import { LocalEmbedder } from './rag/embed.ts';
-import { LocalLlm } from './rag/llm/local.ts';
 import { createRuntime } from './runtime.ts';
 
 const db = await openDb();
@@ -17,8 +15,8 @@ const server = serve({ fetch: app.fetch, port: config.port }, () => {
 
 // Once at the start. After that, call /api/cron/maintenance once a day.
 runMaintenance(services).catch((error: unknown) => console.error('Maintenance failed', error));
-if (embedder instanceof LocalEmbedder) embedder.query('start').catch((error: unknown) => console.error('Could not load the embedding model', error));
-if (freeLlm instanceof LocalLlm) freeLlm.warmUp().catch((error: unknown) => console.error('Could not load the local model', error));
+embedder.warmUp?.().catch((error: unknown) => console.error('Could not load the embedding model', error));
+freeLlm?.warmUp?.().catch((error: unknown) => console.error('Could not load the local model', error));
 
 const stop = () => {
   server.close();

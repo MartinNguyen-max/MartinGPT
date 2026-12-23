@@ -42,6 +42,7 @@ export async function runMaintenance(services: Services): Promise<void> {
   await db.query(`delete from usage_notices where sent_at < now() - interval '400 days'`);
 
   await db.query('delete from rate_limits where resets_at < now()');
+  await db.query(`delete from ai_days where day < current_date - 400`);
 
   await moveLeadsIntoConversations(db);
 

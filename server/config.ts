@@ -13,6 +13,13 @@ const onVercel = Boolean(process.env.VERCEL);
 const isProduction = onVercel || process.env.NODE_ENV === 'production';
 const vercelUrl = text('VERCEL_PROJECT_PRODUCTION_URL');
 
+/** A limit that can't be read must stop the server, not turn into no limit. */
+const amount = (name: string, normal: number) => {
+  const value = Number(text(name) ?? normal);
+  if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be a number, for example ${normal}`);
+  return value;
+};
+
 const cloudflareAccount = text('CLOUDFLARE_ACCOUNT_ID');
 const cloudflareToken = text('CLOUDFLARE_API_TOKEN');
 
@@ -30,6 +37,9 @@ export const config = {
   /** The free AI: Cloudflare Workers AI. Null without both values. */
   cloudflare: cloudflareAccount && cloudflareToken ? { accountId: cloudflareAccount, token: cloudflareToken } : null,
   cloudflareModel: text('CLOUDFLARE_MODEL') ?? '@cf/google/gemma-4-26b-a4b-it',
+  /** The most AI for all users together per day (UTC). An answer is two calls: the search and the reply. 0 turns AI off. */
+  aiDailyCalls: Math.floor(amount('AI_DAILY_CALLS', 2000)),
+  aiDailyUsd: amount('AI_DAILY_USD', 0.5),
   /** auto | claude | cloudflare | local | extract */
   engine: text('AI_ENGINE') ?? 'auto',
   stripeSecretKey: text('STRIPE_SECRET_KEY'),
@@ -42,7 +52,7 @@ export const config = {
   mailFrom: text('MAIL_FROM') ?? 'MartinGPT <hej@martingpt.example>',
   browserPath: text('BROWSER_PATH'),
   /** Most pages read per site, whatever the plan allows. A site must be read well within one run on Vercel. */
-  maxPages: Number(text('MAX_PAGES') ?? (onVercel ? 40 : 500)),
+  maxPages: amount('MAX_PAGES', onVercel ? 40 : 500),
   /** Opens /api/cron/maintenance. Without it the address is closed. */
   cronSecret: text('CRON_SECRET'),
 } as const;

@@ -10,6 +10,8 @@ import type { Embedder } from '../server/rag/embed.ts';
 import { createServices } from '../server/services.ts';
 
 const embedder: Embedder = {
+  engine: 'local',
+  price: { input: 0, output: 0 },
   model: 'fake',
   near: 0.5,
   sure: 0.9,

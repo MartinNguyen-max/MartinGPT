@@ -4,6 +4,7 @@ import { isUuid, type BotWithPlan } from '../bots/bots.ts';
 import type { Db } from '../db/client.ts';
 import { UserError } from '../lib/errors.ts';
 import { answer } from '../rag/answer.ts';
+import { BudgetError } from '../rag/budget.ts';
 import type { Embedder } from '../rag/embed.ts';
 import type { Llm, Turn } from '../rag/llm/types.ts';
 
@@ -101,7 +102,8 @@ export async function* chat({ db, llm: paidLlm, freeLlm = null, embedder, bot, m
     }
   } catch (error) {
     if (signal?.aborted) return;
-    console.error(`The ${llm.name} engine failed`, error);
+    if (error instanceof BudgetError) console.warn(error.message);
+    else console.error(`The ${llm.name} engine failed`, error);
     // Text already shown can't be taken back; with nothing said yet, the buttons take over.
     if (text) yield { type: 'error', message: 'Svaret blev afbrudt. Prøv at stille spørgsmålet igen.' };
     else yield* finish(db, id, DOWN, { kind: 'limit', sources: [], askForEmail: false, showMenu: true });

@@ -12,7 +12,7 @@ const HTML = `<title>Salon</title><h1>Priser</h1><p>${'Herreklip koster 320 kr. 
 const site: SafeFetch = async (url) => ({ url, status: url.endsWith('.example/') ? 200 : 404, contentType: 'text/html', headers: {}, body: Buffer.from(HTML) });
 const fake = (model: string, size: number): Embedder => {
   const vector = Array.from({ length: size }, (_, i) => (i ? 0 : 1));
-  return { model, near: 0.5, sure: 0.9, passages: async (texts) => texts.map(() => vector), query: async () => vector };
+  return { engine: 'local', price: { input: 0, output: 0 }, model, near: 0.5, sure: 0.9, passages: async (texts) => texts.map(() => vector), query: async () => vector };
 };
 const small = fake('lille', 384);
 const large = fake('stor', 1024);

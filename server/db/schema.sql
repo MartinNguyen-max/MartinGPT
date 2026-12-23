@@ -215,9 +215,19 @@ alter table chunks alter column embedding drop not null;
 alter table chunks add column if not exists embedding_model text default 'multilingual-e5-small';
 alter table chunks alter column embedding_model drop default;
 
+-- AI used per day (UTC) by everyone together; see server/rag/budget.ts. Cost in millionths of a dollar.
+create table if not exists ai_days (
+  day date primary key,
+  calls integer not null default 0,
+  cost_micros bigint not null default 0,
+  -- Cloudflare has said that today's free allowance is gone.
+  cloudflare_used_up boolean not null default false
+);
+
 -- On Supabase, tables in "public" are reachable with the anon key unless RLS is on.
 -- The server connects as table owner and is not affected; everyone else gets nothing.
 alter table schema_versions enable row level security;
+alter table ai_days enable row level security;
 alter table rate_limits enable row level security;
 alter table index_jobs enable row level security;
 alter table users enable row level security;

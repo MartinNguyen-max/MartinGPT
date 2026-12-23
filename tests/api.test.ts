@@ -19,6 +19,8 @@ let seen = '';
 let answeredBy = '';
 const fake = (name: 'claude' | 'local'): Llm => ({
   name,
+  price: { input: 0, output: 0 },
+  maxTokens: 100,
   async *stream({ system, prompt }) {
     seen = `${system}\n${prompt}`;
     answeredBy = name;

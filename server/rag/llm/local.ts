@@ -19,6 +19,8 @@ interface Loaded {
  */
 export class LocalLlm implements Llm {
   readonly name = 'local';
+  readonly price = { input: 0, output: 0 };
+  readonly maxTokens = MAX_ANSWER_TOKENS;
   #loaded: Promise<Loaded> | undefined;
   #queue: Promise<unknown> = Promise.resolve();
   #file: string;
