@@ -42,6 +42,8 @@ export const config = {
   aiDailyUsd: amount('AI_DAILY_USD', 0.5),
   /** auto | claude | cloudflare | local | extract */
   engine: text('AI_ENGINE') ?? 'auto',
+  /** Whether new accounts can be made. Closed in production until SIGNUPS_OPEN=true; existing accounts always work. */
+  signupsOpen: text('SIGNUPS_OPEN') ? text('SIGNUPS_OPEN') === 'true' : !isProduction,
   stripeSecretKey: text('STRIPE_SECRET_KEY'),
   stripeWebhookSecret: text('STRIPE_WEBHOOK_SECRET'),
   /** The test login gives anyone access to the demo account, so it can never be on in production. */

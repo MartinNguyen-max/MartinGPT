@@ -59,7 +59,7 @@ export function publicRoutes(services: Services) {
     !bot.user_id ? 'demo' : origin === new URL(config.publicUrl).origin ? 'test' : 'widget';
 
   app.get('/config', (c) =>
-    c.json({ testLogin: config.testLogin, payments: billing.mode, mail: mailer.enabled, engine: llm?.name ?? 'extract', freeEngine: freeLlm && freeLlm.name !== 'claude' ? freeLlm.name : 'extract' } satisfies AppConfig),
+    c.json({ testLogin: config.testLogin, signupsOpen: config.signupsOpen, payments: billing.mode, mail: mailer.enabled, engine: llm?.name ?? 'extract', freeEngine: freeLlm && freeLlm.name !== 'claude' ? freeLlm.name : 'extract' } satisfies AppConfig),
   );
 
   app.get('/widget/:siteKey', async (c) => {

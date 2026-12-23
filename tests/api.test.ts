@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server/app.ts';
+import { config } from '../server/config.ts';
 import type { SafeFetch } from '../server/crawl/safe-fetch.ts';
 import { openPglite, type Db } from '../server/db/client.ts';
 import type { Llm } from '../server/rag/llm/types.ts';
@@ -108,6 +109,15 @@ describe('accounts', () => {
     const ok = await guest.call('/auth/login', 'POST', { email: 'anna@x.example', password: 'langtkodeord1' });
     expect(ok.headers.get('set-cookie')).toMatch(/HttpOnly/i);
     expect(ok.headers.get('set-cookie')).toMatch(/SameSite=Lax/i);
+  });
+  it('can be closed for new accounts, while the old ones still work', async () => {
+    const settings = config as { signupsOpen: boolean };
+    settings.signupsOpen = false;
+    const guest = new Visitor();
+    expect((await guest.call('/config')).data).toMatchObject({ signupsOpen: false });
+    expect((await guest.call('/auth/signup', 'POST', { email: 'ny@x.example', password: 'langtkodeord1' })).status).toBe(403);
+    expect((await guest.call('/auth/login', 'POST', { email: 'anna@x.example', password: 'langtkodeord1' })).status).toBe(200);
+    settings.signupsOpen = true;
   });
   it('refuses requests from other sites', async () => {
     expect((await anna.call(`/bots/${bot.id}`, 'DELETE', undefined, { origin: 'https://ond.example' })).status).toBe(403);

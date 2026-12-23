@@ -4,10 +4,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server/app.ts';
 import type { SafeFetch } from '../server/crawl/safe-fetch.ts';
 import { openPglite } from '../server/db/client.ts';
+import type { Embedder } from '../server/rag/embed.ts';
 import { CloudflareLlm } from '../server/rag/llm/cloudflare.ts';
 import { createServices } from '../server/services.ts';
 
 const MODEL = '@cf/google/gemma-4-26b-a4b-it';
+/** The search is tested elsewhere, and the real model takes long to load. */
+const embedder: Embedder = {
+  engine: 'local', price: { input: 0, output: 0 }, model: 'fake', near: 0.5, sure: 0.9,
+  passages: async (texts) => texts.map(() => [0.6, 0.8]), query: async () => [0.6, 0.8],
+};
+
 let server: Server;
 let account: { accountId: string; token: string; baseURL: string };
 let request: Record<string, any>;
@@ -73,7 +80,7 @@ describe('the chat on the free model', () => {
   let ask: (message: string) => Promise<{ text: string; done: Record<string, unknown> }>;
   beforeAll(async () => {
     const db = await openPglite();
-    const services = createServices(db, null, site, new CloudflareLlm(account, MODEL));
+    const services = createServices(db, null, site, new CloudflareLlm(account, MODEL), embedder);
     const app = createApp(services);
     const post = (path: string, body: unknown) => app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://salon.example' }, body: JSON.stringify(body) });
     const { bot } = (await (await post('/api/demo', { url: 'salon.example' })).json()) as { bot: { siteKey: string } };
@@ -92,12 +99,17 @@ describe('the chat on the free model', () => {
   });
   it('switches to the buttons when the free allowance is used or Cloudflare is down', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    for (const failure of [refuse(429, QUOTA), refuse(500, {}), (res: ServerResponse) => void res.destroy()]) {
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const failure of [refuse(500, {}), (res: ServerResponse) => void res.destroy(), refuse(429, QUOTA)]) {
       respond = failure;
       const { text, done } = await ask('Hvad koster et herreklip?');
       expect(text).toMatch(/knapperne/);
       expect(done).toMatchObject({ showMenu: true });
     }
+    // Once the allowance is gone, the chat opens with the buttons, and Cloudflare isn't asked again.
+    respond = say('Må ikke spørges');
+    expect((await ask('Hvad koster et herreklip?')).text).toMatch(/knapperne/);
     log.mockRestore();
+    quiet.mockRestore();
   });
 });

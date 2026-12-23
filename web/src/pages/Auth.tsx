@@ -27,7 +27,7 @@ function TestLoginHint() {
 
 export function Login() {
   usePageTitle('Log ind');
-  const { me, refresh } = useSession();
+  const { me, config, refresh } = useSession();
   const { busy, error, run } = useAction();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -53,7 +53,7 @@ export function Login() {
         <button className="button" disabled={busy}>Log ind</button>
       </form>
       <p><Link to="/glemt-adgangskode">Glemt adgangskode?</Link></p>
-      <p>Har du ikke en konto? <Link to="/opret">Opret en gratis</Link></p>
+      {config?.signupsOpen && <p>Har du ikke en konto? <Link to="/opret">Opret en gratis</Link></p>}
       <TestLoginHint />
     </NarrowPage>
   );
@@ -61,7 +61,7 @@ export function Login() {
 
 export function Signup() {
   usePageTitle('Opret konto');
-  const { me, refresh } = useSession();
+  const { me, config, refresh } = useSession();
   const { busy, error, run } = useAction();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -91,6 +91,15 @@ export function Signup() {
       navigate(guide);
     });
   };
+  if (config && !config.signupsOpen) {
+    return (
+      <NarrowPage title="Vi åbner snart">
+        <p>Man kan ikke oprette en konto endnu. Du kan prøve botten på din egen side allerede nu.</p>
+        <p><Link className="button" to="/">Prøv botten</Link></p>
+        <p>Har du allerede en konto? <Link to="/login">Log ind</Link></p>
+      </NarrowPage>
+    );
+  }
   return (
     <NarrowPage title="Opret konto">
       <p>{pack ? `Opret en konto først. Derefter sætter vi botten op, og du betaler for ${PACKS[pack].name}.` : 'Det er gratis, og du skal ikke bruge betalingskort.'}</p>

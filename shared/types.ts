@@ -162,6 +162,8 @@ export interface Me {
 
 export interface AppConfig {
   testLogin: boolean;
+  /** Whether new accounts can be made right now. */
+  signupsOpen: boolean;
   payments: 'stripe' | 'test';
   mail: boolean;
   engine: 'claude' | 'cloudflare' | 'local' | 'extract';

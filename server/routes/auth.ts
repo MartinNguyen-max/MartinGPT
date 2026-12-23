@@ -59,6 +59,7 @@ export function authRoutes(services: Services) {
   });
 
   app.post('/auth/signup', async (c) => {
+    if (!config.signupsOpen) throw new UserError('Vi har ikke åbnet for nye konti endnu.', 403);
     await perIp.check(clientIp(c));
     const { email, password } = await readBody(c, credentials);
     const [user] = await db.query<{ id: string }>(

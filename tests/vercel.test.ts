@@ -62,8 +62,12 @@ const server = createServer(handler).listen(0, '127.0.0.1', () => console.log('p
     expect(await (await fetch(`${base}/eksempel/priser.html`)).text()).toContain('Salon Saks');
   });
   it('never offers the test login', async () => {
-    expect(await (await fetch(`${base}/api/config`)).json()).toMatchObject({ testLogin: false });
+    expect(await (await fetch(`${base}/api/config`)).json()).toMatchObject({ testLogin: false, signupsOpen: false });
     expect((await fetch(`${base}/api/auth/test-login`, { method: 'POST' })).status).toBe(404);
+  });
+  it('is closed for new accounts until SIGNUPS_OPEN says otherwise', async () => {
+    const reply = await fetch(`${base}/api/auth/signup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'a@x.example', password: 'langtkodeord1' }) });
+    expect(reply.status).toBe(403);
   });
   it('sets up the database at the first request that needs it', async () => {
     const answer = await fetch(`${base}/api/demo/sk_findes_ikke`);
