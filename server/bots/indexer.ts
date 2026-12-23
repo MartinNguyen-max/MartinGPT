@@ -1,7 +1,9 @@
 import type { CrawlProgress } from '../../shared/types.ts';
+import { config } from '../config.ts';
 import { crawlSite, type CrawledSite } from '../crawl/crawler.ts';
 import type { SafeFetch } from '../crawl/safe-fetch.ts';
 import type { Db } from '../db/client.ts';
+import { background } from '../lib/background.ts';
 import { UserError } from '../lib/errors.ts';
 import { chunkPage, factsChunk, type Chunk } from '../rag/chunk.ts';
 import { embedPassages, toVector } from '../rag/embed.ts';
@@ -9,34 +11,101 @@ import { suggestQuestions } from '../rag/suggest.ts';
 
 const EMBED_BATCH = 16;
 
-/** Reads sites one at a time, so a burst of sign-ups can't exhaust the machine. */
+/** How long a site may go without news before another instance takes over. Longer than the slowest single step. */
+const LEASE_SECONDS = 120;
+const MAX_ATTEMPTS = 3;
+/** After this no new site is started, so that the last one finishes before Vercel's 300 seconds are up. */
+const START_WITHIN_MS = 120_000;
+
+interface Job {
+  bot_id: string;
+  max_pages: number;
+  attempts: number;
+  token: string;
+}
+
+/**
+ * Reads sites from a queue in the database, one at a time in each instance, so a burst of sign-ups
+ * can't exhaust the machine. If the instance closes midway, the site is read again from the start:
+ * by the next request for its status, or by the daily maintenance.
+ */
 export class Indexer {
   #db: Db;
   #fetch: SafeFetch;
-  #queue: Promise<unknown> = Promise.resolve();
-  #active = new Set<string>();
+  #working: Promise<void> | undefined;
+  #again = false;
 
   constructor(db: Db, fetch: SafeFetch) {
     this.#db = db;
     this.#fetch = fetch;
   }
 
-  get pending(): number {
-    return this.#active.size;
+  async pending(): Promise<number> {
+    const [row] = await this.#db.query<{ count: number }>('select count(*)::int as count from index_jobs');
+    return row!.count;
   }
 
   /** Starts in the background; progress is stored on the bot. A bot that is already queued is left alone. */
   async enqueue(botId: string, maxPages: number): Promise<void> {
-    if (this.#active.has(botId)) return;
-    this.#active.add(botId);
-    await this.#db.query(`update bots set status = 'pending', status_message = null, progress = null where id = $1`, [botId]);
-    this.#queue = this.#queue
-      .then(() => this.run(botId, maxPages))
-      .catch((error: unknown) => console.error(`Indexing ${botId} failed`, error))
-      .finally(() => this.#active.delete(botId));
+    const pages = Math.min(maxPages, config.maxPages);
+    await this.#db.query(
+      `with job as (insert into index_jobs (bot_id, max_pages) values ($1, $2) on conflict (bot_id) do nothing returning bot_id)
+       update bots set status = 'pending', status_message = null, progress = null from job where bots.id = job.bot_id`,
+      [botId, pages],
+    );
+    background(this.work(), 'Indexing');
   }
 
-  async run(botId: string, maxPages: number): Promise<void> {
+  /** Called when someone looks at a bot that isn't ready: picks up the work if the instance that had it is gone. */
+  resume(bot: { status: string }): void {
+    if (bot.status === 'pending' || bot.status === 'crawling') background(this.work(), 'Indexing');
+  }
+
+  /** Reads until the queue is empty. Resolves when this instance is done. */
+  work(): Promise<void> {
+    this.#again = true;
+    this.#working ??= this.#drain().finally(() => (this.#working = undefined));
+    return this.#working;
+  }
+
+  async #drain(): Promise<void> {
+    const started = Date.now();
+    while (this.#again) {
+      this.#again = false;
+      while (Date.now() - started < START_WITHIN_MS) {
+        const job = await this.#claim();
+        if (!job) break;
+        if (job.attempts > MAX_ATTEMPTS) await this.#fail(job.bot_id, 'Vi blev afbrudt flere gange, da vi læste siden. Prøv igen om lidt.');
+        else await this.run(job.bot_id, job.max_pages, job.token);
+        // Only if it is still ours: another instance may have taken over.
+        await this.#db.query('delete from index_jobs where bot_id = $1 and token = $2', [job.bot_id, job.token]);
+      }
+    }
+  }
+
+  async #claim(): Promise<Job | undefined> {
+    const [job] = await this.#db.query<Job>(
+      `update index_jobs set token = gen_random_uuid(), attempts = attempts + 1, locked_until = now() + make_interval(secs => $1)
+       where bot_id = (
+         select bot_id from index_jobs where locked_until is null or locked_until < now()
+         order by created_at limit 1 for update skip locked
+       ) returning bot_id, max_pages, attempts, token`,
+      [LEASE_SECONDS],
+    );
+    return job;
+  }
+
+  /** A failed refresh keeps the old content, so a live bot goes on answering. */
+  async #fail(botId: string, message: string): Promise<void> {
+    await this.#db.query(
+      `update bots set status = case when last_indexed_at is null then 'failed' else 'ready' end,
+              status_message = $2, progress = null where id = $1`,
+      [botId, message],
+    );
+  }
+
+  /** Without a token (in the eval) there is no queue, and nobody to hand over to. */
+  async run(botId: string, maxPages: number, token?: string): Promise<void> {
     const [bot] = await this.#db.query<{ url: string; company: string; last_indexed_at: string | null }>(
       `update bots set status = 'crawling' where id = $1 returning url, company, last_indexed_at`,
       [botId],
@@ -45,7 +114,13 @@ export class Indexer {
 
     let saving: Promise<unknown> = Promise.resolve();
     const report = (progress: CrawlProgress) => {
-      saving = this.#db.query('update bots set progress = $2::text::jsonb where id = $1', [botId, JSON.stringify(progress)]).catch(() => undefined);
+      saving = this.#db
+        .query(
+          `with held as (update index_jobs set locked_until = now() + make_interval(secs => $3) where bot_id = $1 and token = $4::uuid returning 1)
+           update bots set progress = $2::text::jsonb where id = $1 and ($4::uuid is null or exists (select 1 from held))`,
+          [botId, JSON.stringify(progress), LEASE_SECONDS, token ?? null],
+        )
+        .catch(() => undefined);
     };
     try {
       const site = await crawlSite(bot.url, {
@@ -66,22 +141,21 @@ export class Indexer {
         vectors.push(...(await embedPassages(unique.slice(i, i + EMBED_BATCH).map(embedText))));
       }
       await saving;
-      await this.#save(botId, site, company, unique, vectors, firstTime);
+      await this.#save(botId, site, company, unique, vectors, firstTime, token);
     } catch (error) {
       await saving;
       if (!(error instanceof UserError)) console.error(`Crawling ${bot.url} failed`, error);
       const message = error instanceof UserError ? error.message : 'Der gik noget galt, da vi læste siden. Prøv igen.';
-      // A failed refresh keeps the old content, so a live bot goes on answering.
-      await this.#db.query(
-        `update bots set status = case when last_indexed_at is null then 'failed' else 'ready' end,
-                status_message = $2, progress = null where id = $1`,
-        [botId, message],
-      );
+      await this.#fail(botId, message);
     }
   }
 
-  async #save(botId: string, site: CrawledSite, company: string, chunks: Chunk[], vectors: number[][], firstTime: boolean) {
+  async #save(botId: string, site: CrawledSite, company: string, chunks: Chunk[], vectors: number[][], firstTime: boolean, token?: string) {
     await this.#db.transaction(async (tx) => {
+      if (token && !(await tx.query('select 1 from index_jobs where bot_id = $1 and token = $2 for update', [botId, token])).length) {
+        console.warn(`Another instance has taken over ${botId}`);
+        return;
+      }
       await tx.query('delete from pages where bot_id = $1', [botId]);
       await tx.query('delete from chunks where bot_id = $1 and faq_id is null', [botId]);
       for (const [i, page] of site.pages.entries()) {

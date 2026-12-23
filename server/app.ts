@@ -10,6 +10,7 @@ import { UserError } from './lib/errors.ts';
 import { authRoutes } from './routes/auth.ts';
 import { billingRoutes } from './routes/billing.ts';
 import { botRoutes } from './routes/bots.ts';
+import { cronRoutes } from './routes/cron.ts';
 import { previewRoutes } from './routes/preview.ts';
 import { publicRoutes } from './routes/public.ts';
 import type { Services } from './services.ts';
@@ -71,6 +72,7 @@ export function createApp(services: Services): Hono {
   app.route('/api', publicRoutes(services));
   for (const prefix of ['/api/me', '/api/auth/*', '/api/bots/*']) app.use(prefix, sameOrigin);
   for (const action of ['checkout', 'confirm-test', 'cancel', 'resume']) app.use(`/api/billing/${action}`, sameOrigin);
+  app.route('/api/cron', cronRoutes(services));
   app.route('/api', authRoutes(services));
   app.route('/api/bots', botRoutes(services));
   app.route('/api/billing', billingRoutes(services));

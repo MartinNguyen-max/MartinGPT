@@ -1,7 +1,7 @@
 import { LIMITS, RETENTION_DAYS, type Tier } from '../shared/plans.ts';
+import { ensureExample } from './seed.ts';
 import type { Services } from './services.ts';
 
-const HOUR = 3_600_000;
 const REINDEX_DAYS = 7;
 
 /**
@@ -26,8 +26,13 @@ export async function moveLeadsIntoConversations(db: Services['db']): Promise<vo
   );
 }
 
-/** Runs every hour: deletes what we promised to delete and refreshes old content. */
-export async function runMaintenance({ db, indexer }: Services): Promise<void> {
+/**
+ * Runs every day, called by /api/cron/maintenance: deletes what we promised to delete, refreshes old
+ * content and picks up interrupted work. Safe to run at any time and as often as you like.
+ */
+export async function runMaintenance(services: Services): Promise<void> {
+  const { db, indexer } = services;
+  await ensureExample(services);
   await db.query('delete from sessions where expires_at < now()');
   await db.query('delete from password_resets where expires_at < now()');
   await db.query('delete from bots where expires_at < now()');
@@ -35,6 +40,8 @@ export async function runMaintenance({ db, indexer }: Services): Promise<void> {
   await db.query(`delete from conversations where last_at < now() - make_interval(days => $1)`, [RETENTION_DAYS]);
   // Only this month's and the latest purchase's notices matter; a year is plenty.
   await db.query(`delete from usage_notices where sent_at < now() - interval '400 days'`);
+
+  await db.query('delete from rate_limits where resets_at < now()');
 
   await moveLeadsIntoConversations(db);
 
@@ -44,16 +51,12 @@ export async function runMaintenance({ db, indexer }: Services): Promise<void> {
     [REINDEX_DAYS],
   );
   for (const bot of stale) await indexer.enqueue(bot.id, LIMITS[bot.plan].pages);
-}
 
-export async function startMaintenance(services: Services): Promise<void> {
-  // The queue lives in memory, so work interrupted by a restart is picked up again here.
-  const interrupted = await services.db.query<{ id: string; plan: Tier | null }>(
-    `select b.id, u.plan from bots b left join users u on u.id = b.user_id where b.status in ('pending', 'crawling')`,
+  // Bots that say they are being read but have no place in the queue, from before it was in the database.
+  const lost = await db.query<{ id: string; plan: Tier | null }>(
+    `select b.id, u.plan from bots b left join users u on u.id = b.user_id
+     where b.status in ('pending', 'crawling') and not exists (select 1 from index_jobs j where j.bot_id = b.id)`,
   );
-  for (const bot of interrupted) await services.indexer.enqueue(bot.id, LIMITS[bot.plan ?? 'gratis'].pages);
-
-  const run = () => runMaintenance(services).catch((error: unknown) => console.error('Maintenance failed', error));
-  await run();
-  setInterval(run, HOUR).unref();
+  for (const bot of lost) await indexer.enqueue(bot.id, LIMITS[bot.plan ?? 'gratis'].pages);
+  await indexer.work();
 }

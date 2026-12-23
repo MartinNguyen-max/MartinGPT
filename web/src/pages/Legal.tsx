@@ -40,7 +40,7 @@ export const Privacy = () => (
       <li>Vi gemmer det, du skriver, og bottens svar. Virksomheden kan læse samtalen.</li>
       <li>Skriver du din e-mail, får virksomheden den, så den kan svare dig.</li>
       <li>Alt slettes automatisk efter {RETENTION_DAYS} dage.</li>
-      <li>Chatten sætter ingen cookies. Din IP-adresse bruges kort til at stoppe misbrug og gemmes ikke i databasen.</li>
+      <li>Chatten sætter ingen cookies. Din IP-adresse bruges til at stoppe misbrug. Den gemmes kun som en kode, der ikke kan læses, og slettes inden for to døgn.</li>
     </ul>
     <p>Skriv ikke CPR-nummer, helbredsoplysninger eller andet følsomt i chatten.</p>
     <AiProvider />

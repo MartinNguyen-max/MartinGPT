@@ -9,6 +9,7 @@ import { answersPerMonth } from '../billing/usage.ts';
 import { aiAnswersUsed } from '../chat/chat.ts';
 import { config } from '../config.ts';
 import type { Services } from '../services.ts';
+import { background } from '../lib/background.ts';
 import { UserError } from '../lib/errors.ts';
 import { RateLimiter } from '../lib/rate-limit.ts';
 import { clientIp, emailField, readBody } from '../lib/request.ts';
@@ -48,8 +49,8 @@ async function toMe(services: Services, user: User): Promise<Me> {
 
 export function authRoutes(services: Services) {
   const { db, mailer } = services;
-  const perIp = new RateLimiter(20, 15 * 60_000);
-  const perAccount = new RateLimiter(8, 15 * 60_000);
+  const perIp = new RateLimiter(db, 'auth-ip', 20, 15 * 60_000);
+  const perAccount = new RateLimiter(db, 'auth-account', 8, 15 * 60_000);
   const app = new Hono();
 
   app.get('/me', async (c) => {
@@ -58,7 +59,7 @@ export function authRoutes(services: Services) {
   });
 
   app.post('/auth/signup', async (c) => {
-    perIp.check(clientIp(c));
+    await perIp.check(clientIp(c));
     const { email, password } = await readBody(c, credentials);
     const [user] = await db.query<{ id: string }>(
       'insert into users (email, password_hash) values ($1, $2) on conflict (email) do nothing returning id',
@@ -70,9 +71,9 @@ export function authRoutes(services: Services) {
   });
 
   app.post('/auth/login', async (c) => {
-    perIp.check(clientIp(c));
+    await perIp.check(clientIp(c));
     const { email, password } = await readBody(c, login);
-    perAccount.check(email, 'For mange forsøg på den konto. Vent et kvarter, og prøv igen.');
+    await perAccount.check(email, 'For mange forsøg på den konto. Vent et kvarter, og prøv igen.');
     const [user] = await db.query<{ id: string; password_hash: string }>('select id, password_hash from users where email = $1', [email]);
     const valid = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
     if (!user || !valid) throw new UserError('E-mail eller adgangskode er forkert.', 401);
@@ -94,25 +95,25 @@ export function authRoutes(services: Services) {
   });
 
   app.post('/auth/forgot', async (c) => {
-    perIp.check(clientIp(c));
+    await perIp.check(clientIp(c));
     const { email } = await readBody(c, z.object({ email: emailField }));
-    perAccount.check(`reset:${email}`);
+    await perAccount.check(`reset:${email}`);
     const [user] = await db.query<{ id: string }>('select id from users where email = $1 and not is_test', [email]);
     if (user) {
       const token = randomBytes(32).toString('base64url');
       await db.query("insert into password_resets (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 hour')", [hashToken(token), user.id]);
-      void mailer.send({
+      background(mailer.send({
         to: email,
         subject: 'Ny adgangskode til MartinGPT',
         text: `Vælg en ny adgangskode her. Linket virker i en time.\n\n${config.publicUrl}/ny-adgangskode?token=${token}\n\nHar du ikke bedt om det, kan du se bort fra denne mail.`,
-      });
+      }), 'Reset mail');
     }
     // The same reply either way, so the form can't be used to find out who has an account.
     return c.json({ ok: true });
   });
 
   app.post('/auth/reset', async (c) => {
-    perIp.check(clientIp(c));
+    await perIp.check(clientIp(c));
     const { token, password } = await readBody(c, credentials.pick({ password: true }).extend({ token: z.string().max(100) }));
     const passwordHash = await hashPassword(password);
     const userId = await db.transaction(async (tx) => {

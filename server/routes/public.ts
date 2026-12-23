@@ -9,6 +9,7 @@ import { chat, hasAnswers, openConversation, pickLlm, type ChatSource } from '..
 import { afterAnswer } from '../billing/usage.ts';
 import { menuStep } from '../chat/menu.ts';
 import { config } from '../config.ts';
+import { background } from '../lib/background.ts';
 import { UserError } from '../lib/errors.ts';
 import { RateLimiter } from '../lib/rate-limit.ts';
 import { clientIp, emailField, readBody } from '../lib/request.ts';
@@ -38,11 +39,11 @@ const demoBody = z.object({ url: z.string({ error: 'Skriv en webadresse.' }).tri
 export function publicRoutes(services: Services) {
   const { db, indexer, llm, freeLlm, billing, mailer } = services;
   const app = new Hono();
-  const visitorMinute = new RateLimiter(12, 60_000);
-  const visitorDay = new RateLimiter(150, 24 * 3_600_000);
-  const leadLimit = new RateLimiter(5, 10 * 60_000);
-  const clickLimit = new RateLimiter(60, 60_000);
-  const demoLimit = new RateLimiter(config.isProduction ? 5 : 100, 3_600_000);
+  const visitorMinute = new RateLimiter(db, 'visitorMinute', 12, 60_000);
+  const visitorDay = new RateLimiter(db, 'visitorDay', 150, 24 * 3_600_000);
+  const leadLimit = new RateLimiter(db, 'leadLimit', 5, 10 * 60_000);
+  const clickLimit = new RateLimiter(db, 'clickLimit', 60, 60_000);
+  const demoLimit = new RateLimiter(db, 'demoLimit', config.isProduction ? 5 : 100, 3_600_000);
 
   // The real gate is originAllowed below; CORS only lets browsers on other sites read the reply.
   for (const path of ['/widget/*', '/chat', '/menu', '/leads', '/feedback']) app.use(path, cors({ origin: (origin) => origin, maxAge: 86_400 }));
@@ -79,8 +80,8 @@ export function publicRoutes(services: Services) {
     const origin = c.req.header('origin');
     const bot = await load(body.siteKey, origin);
     const visitor = `${clientIp(c)}:${bot.id}`;
-    visitorMinute.check(visitor);
-    visitorDay.check(visitor, 'Du har stillet mange spørgsmål i dag. Prøv igen i morgen, eller skriv direkte til virksomheden.');
+    await visitorMinute.check(visitor);
+    await visitorDay.check(visitor, 'Du har stillet mange spørgsmål i dag. Prøv igen i morgen, eller skriv direkte til virksomheden.');
     const source = sourceOf(bot, origin);
 
     return streamSSE(c, async (stream) => {
@@ -88,9 +89,8 @@ export function publicRoutes(services: Services) {
       stream.onAbort(() => abort.abort());
       const send = (event: ChatEvent) => stream.writeSSE({ data: JSON.stringify(event) });
       try {
-        const onPaidAnswer = (userId: string) =>
-        void afterAnswer(services, userId).catch((error: unknown) => console.error('Usage check failed', error));
-      for await (const event of chat({ ...body, db, llm, freeLlm, bot, source, signal: abort.signal, onPaidAnswer })) await send(event);
+        const onPaidAnswer = (userId: string) => background(afterAnswer(services, userId), 'Usage check');
+        for await (const event of chat({ ...body, db, llm, freeLlm, bot, source, signal: abort.signal, onPaidAnswer })) await send(event);
       } catch (error) {
         if (abort.signal.aborted) return;
         if (!(error instanceof UserError)) console.error('Chat failed', error);
@@ -103,7 +103,7 @@ export function publicRoutes(services: Services) {
     const body = await readBody(c, menuBody);
     const origin = c.req.header('origin');
     const bot = await load(body.siteKey, origin);
-    clickLimit.check(`${clientIp(c)}:${bot.id}`);
+    await clickLimit.check(`${clientIp(c)}:${bot.id}`);
     return c.json(await menuStep({ db, bot, node: body.node, conversationId: body.conversationId, source: sourceOf(bot, origin) }));
   });
 
@@ -111,7 +111,7 @@ export function publicRoutes(services: Services) {
     const body = await readBody(c, leadBody);
     const origin = c.req.header('origin');
     const bot = await load(body.siteKey, origin);
-    leadLimit.check(clientIp(c));
+    await leadLimit.check(clientIp(c));
     // Every message belongs to a conversation, so the owner can read and answer it in one place.
     const conversationId = await openConversation(db, bot.id, body.conversationId, sourceOf(bot, origin));
     await db.query('insert into leads (bot_id, conversation_id, email, message) values ($1, $2, $3, $4)', [
@@ -120,12 +120,12 @@ export function publicRoutes(services: Services) {
     await db.query(`insert into messages (conversation_id, role, content, kind) values ($1, 'user', $2, 'lead')`, [conversationId, body.message]);
     const link = `${config.publicUrl}/app/bot/${bot.id}?samtale=${conversationId}`;
     if (bot.notify_email) {
-      void mailer.send({
+      background(mailer.send({
         to: bot.notify_email,
         replyTo: body.email,
         subject: `Ny henvendelse fra ${bot.host}`,
         text: `${body.email} skriver:\n\n${body.message}\n\nSvar kunden på denne mail, eller læs samtalen og svar her:\n${link}`,
-      });
+      }), 'Lead mail');
     }
     return c.json({ ok: true }, 201);
   });
@@ -133,7 +133,7 @@ export function publicRoutes(services: Services) {
   app.post('/feedback', async (c) => {
     const body = await readBody(c, feedbackBody);
     const bot = await load(body.siteKey, c.req.header('origin'));
-    clickLimit.check(clientIp(c));
+    await clickLimit.check(clientIp(c));
     if (isUuid(body.conversationId)) {
       await db.query('update conversations set helpful = $3 where id = $1 and bot_id = $2', [body.conversationId, bot.id, body.helpful]);
     }
@@ -142,8 +142,8 @@ export function publicRoutes(services: Services) {
 
   app.post('/demo', async (c) => {
     const { url } = await readBody(c, demoBody);
-    if (indexer.pending > 20) throw new UserError('Mange prøver lige nu. Prøv igen om et par minutter.', 503);
-    demoLimit.check(clientIp(c), 'Du har prøvet mange sider. Vent en time, eller opret en gratis konto.');
+    if ((await indexer.pending()) > 20) throw new UserError('Mange prøver lige nu. Prøv igen om et par minutter.', 503);
+    await demoLimit.check(clientIp(c), 'Du har prøvet mange sider. Vent en time, eller opret en gratis konto.');
     const bot = await createBot(db, url, null);
     await indexer.enqueue(bot.id, DEMO_LIMITS.pages);
     return c.json({ bot: toBot(bot) }, 201);
@@ -152,6 +152,7 @@ export function publicRoutes(services: Services) {
   app.get('/demo/:siteKey', async (c) => {
     const bot = await botBySiteKey(db, c.req.param('siteKey'));
     if (!bot || bot.user_id) throw new UserError('Prøvebotten er udløbet. Lav en ny.', 404);
+    indexer.resume(bot);
     return c.json({ bot: toBot(bot) });
   });
 

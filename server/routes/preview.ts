@@ -107,7 +107,7 @@ async function fetchFrontPage(url: string, fetchPage: SafeFetch): Promise<string
 
 export function previewRoutes({ db, fetch: fetchPage }: Services) {
   const app = new Hono();
-  const perIp = new RateLimiter(config.isProduction ? 40 : 1_000, 3_600_000);
+  const perIp = new RateLimiter(db, 'preview', config.isProduction ? 40 : 1_000, 3_600_000);
   const kept = new Map<string, { html: string; at: number }>();
 
   app.get('/:siteKey', async (c) => {
@@ -115,7 +115,7 @@ export function previewRoutes({ db, fetch: fetchPage }: Services) {
     if (!bot) throw new UserError('Findes ikke.', 404);
     let entry = kept.get(bot.id);
     if (!entry || Date.now() - entry.at > KEEP_MS) {
-      perIp.check(clientIp(c), 'Du har set mange sider. Vent lidt, og prøv igen.');
+      await perIp.check(clientIp(c), 'Du har set mange sider. Vent lidt, og prøv igen.');
       const html = await fetchFrontPage(bot.url, fetchPage).catch((error: Error) => {
         console.warn(`Could not show ${bot.url}: ${error.message}`);
         // The reason goes to the owner, so it must say why, not only that it failed.

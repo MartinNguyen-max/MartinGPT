@@ -188,9 +188,31 @@ create table if not exists usage_notices (
   primary key (user_id, key)
 );
 
+-- Limits on how often something may be done, shared by all instances. The key is a keyed hash.
+create table if not exists rate_limits (
+  key text primary key,
+  hits integer not null,
+  resets_at timestamptz not null
+);
+
+-- Sites waiting to be read. Whoever reads one holds it until locked_until, and pushes that ahead
+-- while it works. If the instance closes, the time runs out and another one takes over.
+create table if not exists index_jobs (
+  bot_id uuid primary key references bots(id) on delete cascade,
+  max_pages integer not null,
+  attempts integer not null default 0,
+  token uuid,
+  locked_until timestamptz,
+  created_at timestamptz not null default clock_timestamp()
+);
+-- Goes up when the owner's own answers change, so every instance builds the buttons again.
+alter table bots add column if not exists faq_version integer not null default 0;
+
 -- On Supabase, tables in "public" are reachable with the anon key unless RLS is on.
 -- The server connects as table owner and is not affected; everyone else gets nothing.
 alter table schema_versions enable row level security;
+alter table rate_limits enable row level security;
+alter table index_jobs enable row level security;
 alter table users enable row level security;
 alter table sessions enable row level security;
 alter table password_resets enable row level security;

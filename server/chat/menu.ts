@@ -6,13 +6,14 @@ import { buildMenu, menuNode, type MenuItem } from '../rag/menu.ts';
 import { openConversation, type ChatSource } from './chat.ts';
 
 const KEEP_MS = 5 * 60_000;
+/** Only to save time: the version tells when an entry is out of date. */
 const cache = new Map<string, { version: string; root: MenuItem; at: number }>();
 
-/** Call when the owner's own answers change, so the buttons show them at once. */
-export const forgetMenu = (botId: string) => cache.delete(botId);
+/** Call when the owner's own answers change, so the buttons show them at once, whichever instance answers. */
+export const menuChanged = (db: Db, botId: string) => db.query('update bots set faq_version = faq_version + 1 where id = $1', [botId]);
 
-async function menuRoot(db: Db, bot: Pick<BotRow, 'id' | 'company' | 'last_indexed_at'>): Promise<MenuItem> {
-  const version = `${bot.company}|${bot.last_indexed_at && new Date(bot.last_indexed_at).toISOString()}`;
+async function menuRoot(db: Db, bot: Pick<BotRow, 'id' | 'company' | 'last_indexed_at' | 'faq_version'>): Promise<MenuItem> {
+  const version = `${bot.company}|${bot.last_indexed_at && new Date(bot.last_indexed_at).toISOString()}|${bot.faq_version}`;
   const cached = cache.get(bot.id);
   if (cached && cached.version === version && Date.now() - cached.at < KEEP_MS) return cached.root;
 
@@ -32,7 +33,7 @@ async function menuRoot(db: Db, bot: Pick<BotRow, 'id' | 'company' | 'last_index
 
 export interface MenuRequest {
   db: Db;
-  bot: Pick<BotRow, 'id' | 'company' | 'last_indexed_at'>;
+  bot: Pick<BotRow, 'id' | 'company' | 'last_indexed_at' | 'faq_version'>;
   node: string;
   conversationId?: string | undefined;
   source: ChatSource;

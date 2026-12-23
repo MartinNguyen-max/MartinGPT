@@ -35,4 +35,8 @@ export const config = {
   smtpUrl: text('SMTP_URL'),
   mailFrom: text('MAIL_FROM') ?? 'MartinGPT <hej@martingpt.example>',
   browserPath: text('BROWSER_PATH'),
+  /** Most pages read per site, whatever the plan allows. A site must be read well within one run on Vercel. */
+  maxPages: Number(text('MAX_PAGES') ?? (onVercel ? 40 : 500)),
+  /** Opens /api/cron/maintenance. Without it the address is closed. */
+  cronSecret: text('CRON_SECRET'),
 } as const;

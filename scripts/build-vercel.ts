@@ -58,6 +58,8 @@ export async function buildVercel(output = path.join(ROOT, '.vercel/output'), di
       { handle: 'filesystem' },
       { src: '/.*', dest: '/server' },
     ],
+    // The free plan allows once a day, some time within the hour.
+    crons: [{ path: '/api/cron/maintenance', schedule: '0 3 * * *' }],
   });
 }
 

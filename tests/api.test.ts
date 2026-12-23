@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server/app.ts';
 import type { SafeFetch } from '../server/crawl/safe-fetch.ts';
 import { openPglite, type Db } from '../server/db/client.ts';
@@ -76,6 +76,9 @@ beforeAll(async () => {
   // Visitors only get AI while the owner has bought answers.
   await db.query(`update users set plan = 'pakke', answers_left = 1000, answers_filled = 1000 where email = 'anna@x.example'`);
 });
+
+// All apps share the limits in the database, so each test starts with none used.
+beforeEach(() => db.query('delete from rate_limits'));
 
 async function menu(node: string, conversationId?: string) {
   const response = await app.request('/api/menu', {
@@ -334,9 +337,7 @@ describe('leads, statistics and deletion', () => {
     const setLeft = (n: number) => db.query(`update users set answers_left = $1, answers_filled = 1000 where email = 'anna@x.example'`, [n]);
     const widget = async (origin: string) => (await app.request(`/api/widget/${bot.siteKey}`, { headers: { origin } })).json() as Promise<{ mode: string; hidden?: boolean }>;
     reply = 'Et herreklip koster 320 kr.';
-    // Its own app, so these questions don't use up the per-minute limit of the tests after it.
-    const own = createApp(services);
-    const question = () => ask(bot.siteKey, 'Hvad koster et herreklip?', { target: own });
+    const question = () => ask(bot.siteKey, 'Hvad koster et herreklip?');
 
     await setLeft(201);
     await question();
@@ -371,11 +372,10 @@ describe('leads, statistics and deletion', () => {
   });
   it('tops up automatically at 90 % and always sends a receipt', async () => {
     const send = vi.spyOn(services.mailer, 'send');
-    const own = createApp(services);
     await anna.call('/me', 'PATCH', { autoRefill: 'lille', usageMails: false });
     await db.query(`update users set answers_left = 101, answers_filled = 1000 where email = 'anna@x.example'`);
     reply = 'Et herreklip koster 320 kr.';
-    await ask(bot.siteKey, 'Hvad koster et herreklip?', { target: own });
+    await ask(bot.siteKey, 'Hvad koster et herreklip?');
     await vi.waitFor(async () => expect((await anna.call<{ me: Me }>('/me')).data.me).toMatchObject({ answersLeft: 1_100, answersFilled: 1_100 }));
     await vi.waitFor(() => expect(send.mock.calls.map(([mail]) => mail.subject)).toEqual(['Vi har fyldt op med 1.000 AI-svar']));
     expect(await db.query("select automatic from packs p join users u on u.id = p.user_id where u.email = 'anna@x.example' order by p.created_at desc limit 1"))

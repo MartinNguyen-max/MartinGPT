@@ -5,7 +5,7 @@ import type { BotPage, ChatMessage, ConversationDetail, ConversationSummary, Faq
 import { requireUser, type AuthEnv } from '../auth/session.ts';
 import { createBot, isUuid, listBots, ownedBot, toBot } from '../bots/bots.ts';
 import { saveFaq } from '../bots/indexer.ts';
-import { forgetMenu } from '../chat/menu.ts';
+import { menuChanged } from '../chat/menu.ts';
 import { UserError } from '../lib/errors.ts';
 import { emailField, readBody } from '../lib/request.ts';
 import type { Services } from '../services.ts';
@@ -46,7 +46,11 @@ export function botRoutes({ db, indexer, mailer }: Services) {
     return c.json({ bot: toBot(bot) }, 201);
   });
 
-  app.get('/:id', async (c) => c.json({ bot: toBot(await ownedBot(db, c.var.user.id, c.req.param('id'))) }));
+  app.get('/:id', async (c) => {
+    const bot = await ownedBot(db, c.var.user.id, c.req.param('id'));
+    indexer.resume(bot);
+    return c.json({ bot: toBot(bot) });
+  });
 
   app.patch('/:id', async (c) => {
     const bot = await ownedBot(db, c.var.user.id, c.req.param('id'));
@@ -86,7 +90,7 @@ export function botRoutes({ db, indexer, mailer }: Services) {
     const [row] = await db.query<{ count: number }>('select count(*)::int as count from faqs where bot_id = $1', [bot.id]);
     if (row!.count >= MAX_FAQS) throw new UserError(`Du kan have ${MAX_FAQS} egne svar pr. bot.`);
     const id = await saveFaq(db, bot.id, body);
-    forgetMenu(bot.id);
+    await menuChanged(db, bot.id);
     return c.json({ id }, 201);
   });
 
@@ -95,14 +99,14 @@ export function botRoutes({ db, indexer, mailer }: Services) {
     const id = c.req.param('faqId');
     if (!isUuid(id)) throw new UserError('Svaret findes ikke længere.', 404);
     await saveFaq(db, bot.id, { id, ...(await readBody(c, faqBody)) });
-    forgetMenu(bot.id);
+    await menuChanged(db, bot.id);
     return c.json({ ok: true });
   });
 
   app.delete('/:id/faqs/:faqId', async (c) => {
     const bot = await ownedBot(db, c.var.user.id, c.req.param('id'));
     if (isUuid(c.req.param('faqId'))) await db.query('delete from faqs where id = $1 and bot_id = $2', [c.req.param('faqId'), bot.id]);
-    forgetMenu(bot.id);
+    await menuChanged(db, bot.id);
     return c.json({ ok: true });
   });
 

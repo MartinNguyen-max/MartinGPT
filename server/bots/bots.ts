@@ -28,6 +28,7 @@ export interface BotRow {
   progress: Bot['progress'];
   suggestions: string[];
   last_indexed_at: Time | null;
+  faq_version: number;
   created_at: Time;
   expires_at: Time | null;
   page_count?: number;
