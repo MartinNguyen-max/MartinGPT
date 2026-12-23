@@ -164,9 +164,9 @@ export interface AppConfig {
   testLogin: boolean;
   payments: 'stripe' | 'test';
   mail: boolean;
-  engine: 'claude' | 'local' | 'extract';
-  /** What answers in the free version and the landing page demo: the local model, or buttons. */
-  freeEngine: 'local' | 'extract';
+  engine: 'claude' | 'cloudflare' | 'local' | 'extract';
+  /** What answers in the free version and the landing page demo: an open model, or buttons. */
+  freeEngine: 'cloudflare' | 'local' | 'extract';
 }
 
 /** Server-sent events from POST /api/chat. */

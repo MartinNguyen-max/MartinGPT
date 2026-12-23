@@ -22,13 +22,24 @@ function LegalPage({ title, children }: { title: string; children: ReactNode }) 
 
 function AiProvider() {
   const { config } = useSession();
-  return config?.engine === 'claude' ? (
-    <p>
-      Spørgsmålet og teksten fra hjemmesiden sendes til Anthropic, som leverer AI-modellen Claude. Det kan ske uden for
-      EU.
-    </p>
-  ) : (
-    <p>AI-modellen kører på vores egen server. Spørgsmålene sendes ikke videre til andre AI-firmaer.</p>
+  const claude = config?.engine === 'claude';
+  const cloudflare = config?.engine === 'cloudflare' || config?.freeEngine === 'cloudflare';
+  if (!claude && !cloudflare) return <p>AI-modellen kører på vores egen server. Spørgsmålene sendes ikke videre til andre AI-firmaer.</p>;
+  return (
+    <>
+      {claude && (
+        <p>
+          Har virksomheden købt AI-svar, sendes spørgsmålet og teksten fra hjemmesiden til Anthropic, som leverer
+          AI-modellen Claude. Det kan ske uden for EU.
+        </p>
+      )}
+      {cloudflare && (
+        <p>
+          Den gratis AI kører hos Cloudflare. Spørgsmålet og teksten fra hjemmesiden sendes dertil, og det kan ske uden
+          for EU. Cloudflare gemmer dem ikke og træner ikke AI på dem.
+        </p>
+      )}
+    </>
   );
 }
 

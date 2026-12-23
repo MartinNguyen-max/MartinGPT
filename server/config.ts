@@ -13,6 +13,9 @@ const onVercel = Boolean(process.env.VERCEL);
 const isProduction = onVercel || process.env.NODE_ENV === 'production';
 const vercelUrl = text('VERCEL_PROJECT_PRODUCTION_URL');
 
+const cloudflareAccount = text('CLOUDFLARE_ACCOUNT_ID');
+const cloudflareToken = text('CLOUDFLARE_API_TOKEN');
+
 export const config = {
   onVercel,
   isProduction,
@@ -24,7 +27,10 @@ export const config = {
   anthropicKey: text('ANTHROPIC_API_KEY'),
   claudeModel: text('CLAUDE_MODEL') ?? 'claude-haiku-5-5',
   localModel: text('LOCAL_MODEL') ?? 'qwen3.5-2b.gguf',
-  /** auto | claude | local | extract */
+  /** The free AI: Cloudflare Workers AI. Null without both values. */
+  cloudflare: cloudflareAccount && cloudflareToken ? { accountId: cloudflareAccount, token: cloudflareToken } : null,
+  cloudflareModel: text('CLOUDFLARE_MODEL') ?? '@cf/google/gemma-4-26b-a4b-it',
+  /** auto | claude | cloudflare | local | extract */
   engine: text('AI_ENGINE') ?? 'auto',
   stripeSecretKey: text('STRIPE_SECRET_KEY'),
   stripeWebhookSecret: text('STRIPE_WEBHOOK_SECRET'),

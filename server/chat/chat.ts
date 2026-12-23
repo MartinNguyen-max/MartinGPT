@@ -20,7 +20,7 @@ export const hasAnswers = (bot: Pick<BotWithPlan, 'user_id' | 'answers_left'>) =
 
 /**
  * Who answers: Claude while the owner has bought answers left; otherwise, in the free version, when
- * the answers have run out and in the landing page demo, the free local model. Null: buttons.
+ * the answers have run out and in the landing page demo, the free model. Null: buttons.
  */
 export const pickLlm = (bot: Pick<BotWithPlan, 'user_id' | 'answers_left'>, llm: Llm | null, freeLlm: Llm | null) =>
   hasAnswers(bot) ? llm ?? freeLlm : freeLlm;

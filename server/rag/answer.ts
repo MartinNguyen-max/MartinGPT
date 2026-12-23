@@ -30,10 +30,12 @@ export interface AnswerRequest {
 
 /**
  * Below this size Claude simply gets the whole site: it costs a fraction of an øre and nothing can
- * be missed by the search. The local model always gets search results, as it reads slowly.
+ * be missed by the search. The free models always get search results: Cloudflare's free allowance is
+ * counted in tokens, and the local model reads slowly.
  */
 const FULL_CONTEXT_CHARS = 40_000;
-const HITS = { claude: 12, local: 3 };
+const HITS = { claude: 12, cloudflare: 6, local: 3 };
+const TURNS = { claude: 8, cloudflare: 4, local: 2 };
 const LOCAL_SOURCE_CHARS = 900;
 /** e5 similarities are squeezed into a narrow band. Below this, with no shared words, it is noise. */
 const MIN_SIMILARITY = 0.775;
@@ -147,9 +149,9 @@ export async function* answer(request: AnswerRequest): AsyncGenerator<AnswerEven
     return;
   }
 
-  const history = request.history.slice(llm?.name === 'local' ? -2 : -8);
+  const history = request.history.slice(-TURNS[llm?.name ?? 'claude']);
   const full = llm?.name === 'claude' ? await wholeSite(db, botId, request.fullContextChars ?? FULL_CONTEXT_CHARS) : null;
-  let hits = full ?? (await retrieve(db, botId, searchQuery(question, history), llm?.name === 'claude' ? HITS.claude : HITS.local));
+  let hits = full ?? (await retrieve(db, botId, searchQuery(question, history), HITS[llm?.name ?? 'local']));
   if (!full) hits = hits.filter((hit) => hit.overlap > 0 || hit.similarity >= MIN_SIMILARITY);
   if (llm?.name === 'local') hits = trimHits(hits, LOCAL_SOURCE_CHARS);
 
@@ -170,6 +172,8 @@ export async function* answer(request: AnswerRequest): AsyncGenerator<AnswerEven
 
   if (!full) yield { type: 'reading', title: hits[0]!.title };
   const local = llm.name === 'local';
+  /** Open models invent more than Claude, so their claims are checked against the page as well. */
+  const strict = llm.name !== 'claude';
   const sources = local ? hits.map((hit) => hit.content).join('\n\n') : formatSources(hits);
   const now = request.now ?? new Date();
   const guard = new Guard(`${sources}\n${now.getFullYear()}`);
@@ -181,10 +185,10 @@ export async function* answer(request: AnswerRequest): AsyncGenerator<AnswerEven
 
   /** Returns the sentence if it may be shown, or null to stop the answer here. */
   const check = (sentence: string): string | null => {
-    if (sentence.includes(UNKNOWN) || (local && DECLINED.test(sentence)) || /^(KILDER|REGLER|TEKST|Kunde|Spørgsmål):/i.test(sentence.trim())) return null;
+    if (sentence.includes(UNKNOWN) || (strict && DECLINED.test(sentence)) || /^(KILDER|REGLER|TEKST|Kunde|Spørgsmål):/i.test(sentence.trim())) return null;
     if (guard.unsupported(sentence).length) return null;
-    if (local && unfoundedClaim(question, sentence, sources).length) return null;
-    const fixed = local ? ourWords(said ? sentence : fixPolarity(question, sentence)) : sentence;
+    if (strict && unfoundedClaim(question, sentence, sources).length) return null;
+    const fixed = strict ? ourWords(said ? sentence : fixPolarity(question, sentence)) : sentence;
     if (contradictsHours(fixed, sources)) {
       wrongHours = true;
       return null;
@@ -214,7 +218,7 @@ export async function* answer(request: AnswerRequest): AsyncGenerator<AnswerEven
   }
 
   // The answer is there, the model just misread it. Show the lines themselves.
-  const lines = said.trim() ? null : wrongHours ? quote(question, hits) : local ? certainQuote(question, hits) : null;
+  const lines = said.trim() ? null : wrongHours ? quote(question, hits) : strict ? certainQuote(question, hits) : null;
   if (lines) {
     said = quoted(lines, english);
     yield { type: 'text', text: said };

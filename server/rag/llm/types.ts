@@ -12,6 +12,6 @@ export interface LlmRequest {
 }
 
 export interface Llm {
-  readonly name: 'claude' | 'local';
+  readonly name: 'claude' | 'cloudflare' | 'local';
   stream(request: LlmRequest): AsyncGenerator<string>;
 }

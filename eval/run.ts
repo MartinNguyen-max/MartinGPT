@@ -5,6 +5,8 @@
  *   npm run eval -- --split holdout check on sites that were never used for tuning
  *   npm run eval -- --search        only test the search (fast, no language model)
  *   npm run eval -- --site vvs --verbose
+ *
+ * AI_ENGINE chooses the model: claude, cloudflare, local or extract.
  */
 import { parseArgs } from 'node:util';
 import { createBot } from '../server/bots/bots.ts';
